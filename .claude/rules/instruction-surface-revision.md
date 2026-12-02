@@ -5,8 +5,9 @@ paths:
   - ".claude/rules/**/*.md"
 ---
 
-This rule binds when an always-loaded instruction surface is being changed — a clause added,
-reworded, moved, or removed on `AGENTS.md` or on a file under `.claude/rules/`. What decides
+This rule binds when an instruction surface that loads whole at its loading moment is being
+changed — a clause added, reworded, moved, or removed on `AGENTS.md`, on a file under
+`.claude/rules/`, or on a skill body. What decides
 that is the task rather than the file: opening one of these to read it, or to cite it, reaches
 nothing here. The change can be one sentence; the surface it lands on is what makes the
 moment.
