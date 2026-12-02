@@ -96,7 +96,7 @@ Deliver a principle through a surface the intended reader reaches before it bind
 
 ## Navigation and Integration Cost for the Reader (Architectural)
 
-Place mutually dependent information where the intended reader can find and combine it at the point of need. Account for both retrieval and integration effort; a shorter document can still require more navigation. Neither a reference nor inlining is free by definition. The placement rule in §Inscription Economics decides which surface carries an entry, and this section decides only the path by which the reader reaches it there. Choose from the actual access path and preserve the source relation.
+Let the intended reader find and combine mutually dependent information at the point of need. Account for both retrieval and integration effort; a shorter document can still require more navigation. Neither a reference nor inlining is free by definition. The placement rule in §Inscription Economics decides which surface carries an entry, and this section decides only the path by which the reader reaches it there. Choose from the actual access path and preserve the source relation.
 
 ## Direction over Accumulated Workload (Architectural)
 

@@ -14,7 +14,8 @@ moment.
 
 Its `paths` scope is one host's delivery optimization and not the only route to it. A change
 made through a shell command reaches the same surface without passing this scope, which is why
-`AGENTS.md` §Editing Conventions carries the pointer as well.
+`AGENTS.md` §Editing Conventions carries the pointer as well; for a skill body, which this scope does not
+match, that pointer is the only route.
 
 # Instruction Surface Revision
 
