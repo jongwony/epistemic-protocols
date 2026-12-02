@@ -38,7 +38,7 @@ Where the reader receives both, an obligation stated twice in different words is
 
 Account for the cost of loading, revising, and applying an entry. Consider volatility, relevance at the loading moment, and portability; these are prompts for judgment, not an exhaustive cost taxonomy.
 
-Measure loading cost in the tokens the reader loads, with bytes as their proxy; line and word counts are reference values, so a change that lowers them without lowering the bytes loaded reduces nothing. A surface that loads whole at its loading moment carries what every situation it serves needs; procedure that only some of those situations need goes to an on-demand surface the reader reaches when that situation arises (§Audience Reach).
+Measure loading cost in the tokens the reader loads, with bytes as their proxy; line and word counts are reference values, so a change that lowers them without lowering the bytes loaded reduces nothing. A surface that loads whole at its loading moment (session start or invocation) carries what every situation it serves needs; an entry that only some of those situations need goes to an on-demand surface the reader reaches when that situation arises (§Audience Reach).
 
 Compose context-specific values from durable principles at the point of need. Place mechanically specified logic in the rigid layer and context-dependent judgment in instructions with runtime ground. Stability of a carrier does not establish stability of the judgment it carries.
 
