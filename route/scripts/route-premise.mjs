@@ -121,7 +121,7 @@ const PREMISE_INDEX = [
     moments: "deciding a principle's role, scope, or revision basis; a model change is offered as the reason to retire or keep a rule." },
   { file: "specification-and-judgment.md",
     lead: "Inspect a growing chain of cases when each answers a problem created by the preceding addition rather than by the original subject. Determine whether the first step tried to compute what the contract leaves to judgment.",
-    moments: "each added exception to a rule calls for the next one; deciding which steps a procedure can settle in advance and which must be judged in the situation." },
+    moments: "each added exception to a rule calls for the next one; a failure case is proposed for a condition no failure has been observed under, before its repair is written; deciding which steps a procedure can settle in advance and which must be judged in the situation." },
   { file: "calibration-methodology.md",
     lead: "Use the assessed consequences and correction paths to propose a grant with explicit scope. Mixed conditions call for per-decision calibration. The person constitutes the grant; low correction cost alone establishes no authority.",
     moments: "setting or changing how much may be decided without asking the person." },
