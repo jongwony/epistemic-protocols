@@ -81,10 +81,22 @@ unsafe def replayAll (modules : Array Name) : IO Verdict := do
       unless own.contains i.module || seen.contains i.module do
         seen := seen.insert i.module
         imports := imports.push i
+  let safe : NameSet := targets.foldl (init := {}) fun acc t =>
+    t.constants.foldl (init := acc) fun acc (n, ci) =>
+      if ci.isUnsafe || ci.isPartial then acc else acc.insert n
+  let compiledFromSafe : Name → Bool
+    | .str base "_unsafe_rec" => safe.contains base
+    | _ => false
   let mut newConstants : Std.HashMap Name ConstantInfo := {}
   let mut owner : Std.HashMap Name Name := {}
   for t in targets do
     for (n, ci) in t.constants do
+      -- The kernel's replay passes over unsafe and partial declarations without checking them,
+      -- so a target carrying one is not vouched for — except the code generator's
+      -- `d._unsafe_rec`, which implements a safe `d` the kernel does check.
+      if (ci.isUnsafe || ci.isPartial) && !compiledFromSafe n then
+        return { rejected := t.module, declaration := n,
+                 message := s!"`{n}` in {t.module} is {if ci.isUnsafe then "unsafe" else "partial"} — Lean's kernel replay skips such a declaration unchecked, so it cannot vouch for the module" }
       match newConstants[n]? with
       | some first =>
         unless sameDeclaration first ci do
