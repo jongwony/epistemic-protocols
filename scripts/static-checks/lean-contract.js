@@ -317,6 +317,22 @@ function syntaxSources(root, blocks, dir) {
   return sources;
 }
 
+// A Theorems module imports only the contract it proves guarantees about and
+// the shared sections, GROUND and TOOL GROUNDING; a shared section's Theorems
+// module imports only that section.
+const SHARED_IMPORTS = Object.freeze({
+  Ground: ['EpistemicProtocols.Ground'],
+  ToolGrounding: ['EpistemicProtocols.ToolGrounding'],
+});
+
+function theoremsImportsAllowed(ns) {
+  return new Set(SHARED_IMPORTS[ns] || [
+    `Contract.${ns}`,
+    'EpistemicProtocols.Ground', 'EpistemicProtocols.Ground.Theorems',
+    'EpistemicProtocols.ToolGrounding', 'EpistemicProtocols.ToolGrounding.Theorems',
+  ]);
+}
+
 // The syntax audit (`lake exe syntax-audit`): Lean's own parser reads each
 // source against core Lean's tables before anything is elaborated. Returns
 // { status, output, problems: [{ relPath, of, message }], theorems: [{ relPath,
@@ -352,13 +368,57 @@ function syntax(root, blocks, lake) {
       const source = sources[i];
       if (source.role === 'theorems') result.theorems.push({ relPath: source.relPath, of: source.of, ns: source.ns, imports: report.imports });
       for (const { line: at, message } of report.problems) {
-        result.problems.push({ relPath: source.relPath, of: source.of, message: `line ${at + source.offset}: ${message}` });
+        result.problems.push({ relPath: source.relPath, of: source.of, role: source.role, message: `line ${at + source.offset}: ${message}` });
       }
     }
     return result;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// What a syntax-audit result establishes, read the same way by every entry
+// point: `error` when the readout vouches for nothing (none printed, one that
+// does not parse or does not cover every source, or an exit status that
+// contradicts it), otherwise every problem by file — what Lean's parser
+// rejected, and each Theorems module import, as the parser read the header,
+// outside what that module may import. `module` marks a problem in a Theorems
+// or shared module, which the build would elaborate.
+function syntaxVerdict(parsed) {
+  if (!parsed.problems) {
+    const tail = diagnostics(parsed.output).slice(0, 3).join(' | ') || parsed.output.trim().split('\n').slice(-3).join(' | ') || `exit ${parsed.status}`;
+    return { error: `The syntax audit (\`lake exe syntax-audit\`) printed ${parsed.error ? `an unreadable readout: ${parsed.error}` : `no readout: ${tail}`}`, problems: [] };
+  }
+  if ((parsed.status === 0) !== (parsed.problems.length === 0)) {
+    return { error: `The syntax audit exited with status ${parsed.status} though its readout lists ${parsed.problems.length} problem(s)`, problems: [] };
+  }
+  const problems = parsed.problems.map((p) => ({ ...p, message: `Syntax audit (Lean's parser, before elaboration), ${p.message}`, module: p.role !== 'block' }));
+  for (const { relPath, of, ns, imports } of parsed.theorems) {
+    const allowed = theoremsImportsAllowed(ns);
+    const outside = imports.filter((m) => !allowed.has(m));
+    if (outside.length === 0) continue;
+    problems.push({ relPath, of, module: true, message: `${relPath} imports ${outside.map((m) => `\`${m}\``).join(', ')} (read from its header by Lean's parser) — a Theorems module imports only ${[...allowed].join(', ')}` });
+  }
+  return { error: null, problems };
+}
+
+// What a kernel-replay result establishes: `error` when the replay vouches for
+// nothing it was asked about (no readout, so it did not run to a verdict; or a
+// passing readout that does not name every requested module), `rejected` when
+// it ran and could not vouch for a declaration, otherwise neither.
+function replayVerdict(replay) {
+  const excerpt = replay.output.trim().split('\n').slice(0, 4).join(' | ');
+  if (!replay.verdict) {
+    return { error: `The kernel replay (\`lake exe kernel-replay\`) did not run to a verdict (exit ${replay.status}, no readout): ${excerpt || 'no output'} — no unit's replay is vouched for`, rejected: null };
+  }
+  if (replay.status !== 0) {
+    return { error: null, rejected: { module: replay.rejected, declaration: replay.declaration, duplicate: replay.duplicate, excerpt } };
+  }
+  const unreplayed = replay.modules.filter((m) => !replay.replayed.includes(m));
+  if (unreplayed.length > 0) {
+    return { error: `The kernel replay (\`lake exe kernel-replay\`) exited 0 but its readout does not name ${unreplayed.map((m) => `\`${m}\``).join(', ')} — no unit passes on a replay that does not cover it`, rejected: null };
+  }
+  return { error: null, rejected: null };
 }
 
 // The modules Lean's kernel replays after the build: every unit's contract
@@ -385,7 +445,8 @@ function check(root, blocks, lake, { syntaxAudited = false } = {}) {
   const result = { plan, syntax: null, build: null, lint: null, audit: null, replay: null };
   if (!syntaxAudited) {
     result.syntax = syntax(root, blocks, lake);
-    if (result.syntax.status !== 0) return result;
+    result.syntax.verdict = syntaxVerdict(result.syntax);
+    if (result.syntax.verdict.error || result.syntax.verdict.problems.length > 0) return result;
   }
   writeContracts(root, plan);
   const build = run(lake, ['build', '--wfail'], root);
@@ -420,6 +481,7 @@ function check(root, blocks, lake, { syntaxAudited = false } = {}) {
     declaration: verdict ? verdict.declaration : null,
     duplicate: Boolean(verdict && verdict.duplicate),
   };
+  result.replay.findings = replayVerdict(result.replay);
   return result;
 }
 
@@ -443,9 +505,12 @@ module.exports = {
   leanBlocksFrom,
   planContracts,
   replayModules,
+  replayVerdict,
   resolveLeanTool,
   run,
   syntax,
+  syntaxVerdict,
+  theoremsImportsAllowed,
   theoremsModulePath,
   toolGroundingSpan,
   utilityEnrollment,
@@ -486,9 +551,10 @@ if (require.main === module) {
       process.exit(2);
     }
     const result = check(root, blocks, lake);
-    if (result.syntax && result.syntax.status !== 0) {
-      for (const { relPath, message } of result.syntax.problems || []) console.error(`${relPath}: ${message}`);
-      if (!result.syntax.problems) process.stdout.write(result.syntax.output);
+    const { verdict } = result.syntax;
+    if (verdict.error || verdict.problems.length > 0) {
+      if (verdict.error) console.error(verdict.error);
+      for (const { relPath, message } of verdict.problems) console.error(`${relPath}: ${message}`);
       process.exit(1);
     }
     if (result.build.status !== 0) {
@@ -496,7 +562,9 @@ if (require.main === module) {
       process.exit(1);
     }
     process.stdout.write(result.lint.output);
-    if (result.replay.status !== 0) process.stderr.write(result.replay.output);
-    process.exit(result.lint.status === 0 && result.audit && result.replay.status === 0 ? 0 : 1);
+    const { findings } = result.replay;
+    if (findings.error) console.error(findings.error);
+    if (findings.rejected) console.error(`kernel replay cannot vouch for ${findings.rejected.module || 'a built module'}${findings.rejected.declaration ? ` at ${findings.rejected.declaration}` : ''}: ${findings.rejected.excerpt}`);
+    process.exit(result.lint.status === 0 && result.audit && !findings.error && !findings.rejected ? 0 : 1);
   }
 }

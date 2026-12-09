@@ -142,25 +142,12 @@ function leanLint(label, source) {
   return problems;
 }
 
-// A Theorems module opens with `module` and imports only the contract it
-// proves guarantees about and the shared sections, GROUND and TOOL GROUNDING.
-const SHARED_IMPORTS = Object.freeze({
-  Ground: ['EpistemicProtocols.Ground'],
-  ToolGrounding: ['EpistemicProtocols.ToolGrounding'],
-});
-
-function theoremsImportsAllowed(ns) {
-  return new Set(SHARED_IMPORTS[ns] || [
-    `Contract.${ns}`,
-    'EpistemicProtocols.Ground', 'EpistemicProtocols.Ground.Theorems',
-    'EpistemicProtocols.ToolGrounding', 'EpistemicProtocols.ToolGrounding.Theorems',
-  ]);
-}
-
-// The text preflight's reading of the imports, which runs with no toolchain;
-// with one, the syntax audit's parsed header is the reading that counts.
+// A Theorems module opens with `module` and imports only what
+// `theoremsImportsAllowed` (lean-contract.js) admits. This is the text
+// preflight's reading of the imports, which runs with no toolchain; with one,
+// the syntax audit's parsed header is the reading that counts.
 function leanTheoremsImports(label, source, ns) {
-  const allowed = theoremsImportsAllowed(ns);
+  const allowed = leanContract.theoremsImportsAllowed(ns);
   const problems = [];
   const code = stripLeanComments(source);
   if (!/^module\s*$/m.test(code.split('\n').find(line => line.trim() !== '') || '')) {
@@ -292,14 +279,19 @@ function checkLeanDefinition(ctx) {
   }
 
   // A Lean file the package does not account for proves nothing the runtime
-  // surface carries, and is elaborated by nothing here. The audit and its
-  // fixtures are tooling, not contract.
+  // surface carries, and the syntax audit does not read it, while the build's
+  // glob may still elaborate it — so nothing is built while one exists. The
+  // audit and its fixtures are tooling, not contract.
   const tooling = (rel) => leanContract.LEAN_TOOLING_DIRS.some((dir) => rel.startsWith(dir + path.sep));
+  let unaccounted = false;
   for (const rel of leanFilesUnder(path.join(projectRoot, 'lean'))) {
-    if (!expectedLean.has(rel) && !tooling(rel)) fail(rel, 'Lean file is neither a canonical shared section (GROUND, TOOL GROUNDING) or its Theorems module, a Theorems module of an enrolled Lean block, nor the audit tooling under lean/Audit or lean/Tests');
+    if (!expectedLean.has(rel) && !tooling(rel)) {
+      fail(rel, 'Lean file is neither a canonical shared section (GROUND, TOOL GROUNDING) or its Theorems module, a Theorems module of an enrolled Lean block, nor the audit tooling under lean/Audit or lean/Tests — nothing is elaborated while it is in the tree');
+      unaccounted = true;
+    }
   }
 
-  if (blocks.length === 0) return;
+  if (blocks.length === 0 || unaccounted) return;
   const lean = leanContract.resolveLeanTool('lean', 'LEAN', projectRoot);
   const lake = lean && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
   if (!lean || !lake) {
@@ -317,38 +309,20 @@ function checkLeanDefinition(ctx) {
   // elaborated; a Theorems or shared module it does not admit stops the build,
   // which would elaborate it.
   const parsed = leanContract.syntax(projectRoot, blocks, lake);
-  if (!parsed.problems) {
-    fail('lakefile.toml', `The syntax audit (\`lake exe syntax-audit\`) printed ${parsed.error ? `an unreadable readout: ${parsed.error}` : `no readout: ${leanContract.diagnostics(parsed.output).slice(0, 3).join(' | ') || parsed.output.trim().split('\n').slice(-3).join(' | ') || `exit ${parsed.status}`}`}`);
-    return;
-  }
-  if ((parsed.status === 0) !== (parsed.problems.length === 0)) {
-    fail('lakefile.toml', `The syntax audit exited with status ${parsed.status} though its readout lists ${parsed.problems.length} problem(s)`);
+  const syntaxVerdict = leanContract.syntaxVerdict(parsed);
+  if (syntaxVerdict.error) {
+    fail('lakefile.toml', syntaxVerdict.error);
     return;
   }
   let unparsedModule = false;
-  for (const { relPath, of, message } of parsed.problems) {
-    fail(relPath, `Syntax audit (Lean's parser, before elaboration), ${message}`);
+  for (const { relPath, of, message, module } of syntaxVerdict.problems) {
+    fail(relPath, message);
     failedFiles.add(relPath);
     if (of) {
       fail(of, `${relPath} does not pass the syntax audit`);
       failedFiles.add(of);
     }
-    if (!blocks.some((b) => b.relPath === relPath)) unparsedModule = true;
-  }
-  // The imports each Theorems module's header holds, as Lean's parser read
-  // them: every `import`, whatever line it shares and however its name is
-  // quoted, which the text preflight's line scan does not see.
-  for (const { relPath, of, ns, imports } of parsed.theorems) {
-    const allowed = theoremsImportsAllowed(ns);
-    const outside = imports.filter((m) => !allowed.has(m));
-    if (outside.length === 0) continue;
-    fail(relPath, `${relPath} imports ${outside.map((m) => `\`${m}\``).join(', ')} (read from its header by Lean's parser) — a Theorems module imports only ${[...allowed].join(', ')}`);
-    failedFiles.add(relPath);
-    if (of) {
-      fail(of, `${relPath} imports a module outside what a Theorems module may import`);
-      failedFiles.add(of);
-    }
-    unparsedModule = true;
+    if (module) unparsedModule = true;
   }
   if (unparsedModule) return;
 
@@ -442,30 +416,24 @@ function checkLeanDefinition(ctx) {
   // `-Ddebug.skipKernelTC` in lakefile.toml — or the environment was altered.
   // A unit passes only on a readout that names every module it was asked to
   // replay; a readout missing, or one naming fewer, vouches for nothing.
-  const replay = result.replay;
-  const excerpt = replay.output.trim().split('\n').slice(0, 4).join(' | ');
-  if (!replay.verdict) {
-    fail('lakefile.toml', `The kernel replay (\`lake exe kernel-replay\`) did not run to a verdict (exit ${replay.status}, no readout): ${excerpt || 'no output'} — no unit's replay is vouched for`);
+  const replay = result.replay.findings;
+  if (replay.error) {
+    fail('lakefile.toml', replay.error);
     return;
   }
-  if (replay.status !== 0) {
-    const module = replay.rejected;
+  if (replay.rejected) {
+    const { module, declaration, duplicate, excerpt } = replay.rejected;
     const owner = module && units.find(({ ns }) => shared.has(ns)
       ? module === `EpistemicProtocols.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`
       : module === `Contract.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`);
     const where = owner ? owner.relPath : 'lakefile.toml';
-    if (replay.duplicate) {
+    if (duplicate) {
       fail(where, `The kernel replay (\`lake exe kernel-replay\`) cannot vouch for \`${module}\`: ${excerpt} — rename the declaration so each built module's declarations reach the kernel`);
     } else {
-      fail(where, `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${replay.declaration ? ` at \`${replay.declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
+      fail(where, `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${declaration ? ` at \`${declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml), a part of the build is missing, or the environment was altered`);
     }
     // The replay stops at the first declaration it cannot vouch for, so no
     // unit's replay is vouched for and none passes.
-    return;
-  }
-  const unreplayed = replay.modules.filter((m) => !replay.replayed.includes(m));
-  if (unreplayed.length > 0) {
-    fail('lakefile.toml', `The kernel replay (\`lake exe kernel-replay\`) exited 0 but its readout does not name ${unreplayed.map((m) => `\`${m}\``).join(', ')} — no unit passes on a replay that does not cover it`);
     return;
   }
   results.pass.push(...passes);
