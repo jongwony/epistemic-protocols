@@ -440,6 +440,36 @@ describe('lean bridge: lean-definition', () => {
   });
 });
 
+// The mutation readout (scripts/lean-mutants.js) reads the sites `lake exe
+// mutation-sites` prints and splices each one into the block by byte offset.
+// The readout is review material and rebuilds a mutant per site, so it runs in
+// no check; this reads only the hand-off: the fields the readout uses, and that
+// each site's offsets select its `original` text in the block.
+describe('lean mutation sites: the readout\'s hand-off', () => {
+  it('prints the fields lean-mutants.js reads, at offsets that select each site\'s original text', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    const leanContract = require(path.join(projectRoot, 'scripts/static-checks/lean-contract.js'));
+    const lake = leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
+    const dir = mkdtempSync(path.join(tmpdir(), 'mutation-sites-'));
+    try {
+      const file = path.join(dir, 'Block.lean');
+      writeFileSync(file, block);
+      const found = leanContract.run(lake, ['exe', 'mutation-sites', file], projectRoot);
+      const line = /^SITES (\[.*\])$/m.exec(found.output);
+      assert.ok(found.status === 0 && line, `mutation-sites printed no readout: ${found.output.slice(-500)}`);
+      const sites = JSON.parse(line[1]);
+      assert.ok(sites.length > 0, 'the block has mutation sites');
+      const bytes = Buffer.from(block, 'utf8');
+      for (const site of sites) {
+        for (const key of ['start', 'stop', 'line']) assert.equal(typeof site[key], 'number', `site.${key} is a number`);
+        for (const key of ['decl', 'label', 'original', 'replacement']) assert.equal(typeof site[key], 'string', `site.${key} is a string`);
+        assert.equal(bytes.subarray(site.start, site.stop).toString('utf8'), site.original, `the offsets of ${site.decl} ${site.label} select its original text`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('lean bridge: lean-definition enrolls the utilities LEAN_CONTRACT_UTILITIES lists', () => {
   it('holds a listed utility to the protocol rules, and fails an unlisted utility Lean fence (closed or not), a listed skill without one, and a listed canonical protocol', () => {
     const coreDir = path.dirname(target);
