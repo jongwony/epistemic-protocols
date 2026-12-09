@@ -261,6 +261,19 @@ def flipped (b : Bool) : Bool := nοt b
 end N
 "
 
+-- A Latin letter outside Latin-1 and Latin Extended-A/B (`ḿ`, Latin Extended Additional) mixed
+-- with a Greek one, and a Cyrillic `о` inside a Latin name, are read by script, not by block edge.
+/--
+info: 2: `«ḿα»` mixes Latin letters with Greek or Cyrillic ones — a letter of one script can look like one of another, so the runtime reader may read a name Lean does not; write each part of the name in one script
+3: `«nоt»` mixes Latin letters with Greek or Cyrillic ones — a letter of one script can look like one of another, so the runtime reader may read a name Lean does not; write each part of the name in one script
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def «ḿα» : Nat := 0
+def «nоt» (b : Bool) : Bool := b
+end N
+"
+
 /-- info: accepted -/
 #guard_msgs in
 #eval audit .block "namespace N

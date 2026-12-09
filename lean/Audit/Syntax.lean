@@ -189,14 +189,39 @@ def reportedAt (stx : Syntax) : M Bool :=
 inductive Script | latin | greek | cyrillic | other
   deriving BEq
 
-/-- The script of a letter: ASCII and Latin-1/Latin Extended letters are Latin, the Greek and
-    Greek Extended blocks Greek, the Cyrillic blocks Cyrillic; digits, subscripts, `_`, `'`, `!`,
-    `?` and every other character belong to none of them. -/
+/-- Whether `n` lies in one of the closed ranges `rs`. -/
+def inRanges (n : Nat) (rs : List (Nat × Nat)) : Bool :=
+  rs.any fun (lo, hi) => lo ≤ n && n ≤ hi
+
+/-- The Latin-script letters, by Unicode block: Basic Latin, the Latin-1 Supplement letters,
+    Latin Extended-A and -B, IPA Extensions, Latin Extended Additional, Latin Extended-C, -D and
+    -E, the fullwidth Latin letters, and the Latin-script letters of Letterlike Symbols (`ℯ`,
+    `ℊ`, `ℎ`, `ℴ`, the Kelvin sign …). -/
+def latinRanges : List (Nat × Nat) :=
+  [(0x41, 0x5A), (0x61, 0x7A), (0xC0, 0xD6), (0xD8, 0xF6), (0xF8, 0x24F), (0x250, 0x2AF),
+   (0x1E00, 0x1EFF), (0x2C60, 0x2C7F), (0xA720, 0xA7FF), (0xAB30, 0xAB6F),
+   (0xFF21, 0xFF3A), (0xFF41, 0xFF5A),
+   (0x2102, 0x2102), (0x2107, 0x2107), (0x210A, 0x2113), (0x2115, 0x2115), (0x2119, 0x211D),
+   (0x2124, 0x2124), (0x2128, 0x2128), (0x212A, 0x212D), (0x212F, 0x2131), (0x2133, 0x2134),
+   (0x2139, 0x2139), (0x2145, 0x2149)]
+
+/-- The Greek-script letters: Greek and Coptic, Greek Extended, and the Greek-script letters of
+    Letterlike Symbols (the ohm sign, the double-struck π, γ, Γ, Π). -/
+def greekRanges : List (Nat × Nat) :=
+  [(0x370, 0x3FF), (0x1F00, 0x1FFF), (0x2126, 0x2126), (0x213C, 0x213F)]
+
+/-- The Cyrillic-script letters: Cyrillic, Cyrillic Supplement, Extended-A, -B and -C. -/
+def cyrillicRanges : List (Nat × Nat) :=
+  [(0x400, 0x52F), (0x1C80, 0x1C8F), (0x2DE0, 0x2DFF), (0xA640, 0xA69F)]
+
+/-- The script of a letter, by the Unicode blocks above. Digits, subscripts, `_`, `'`, `!`, `?`,
+    Common-script letters (the mathematical alphanumerics) and the letters of every other script
+    belong to none of the three. -/
 def scriptOf (c : Char) : Script :=
   let n := c.toNat
-  if c.isAlpha || (0xC0 ≤ n && n ≤ 0x24F && n != 0xD7 && n != 0xF7) then .latin
-  else if (0x370 ≤ n && n ≤ 0x3FF) || (0x1F00 ≤ n && n ≤ 0x1FFF) then .greek
-  else if 0x400 ≤ n && n ≤ 0x52F then .cyrillic
+  if inRanges n latinRanges then .latin
+  else if inRanges n greekRanges then .greek
+  else if inRanges n cyrillicRanges then .cyrillic
   else .other
 
 /-- A name component that mixes Latin letters with Greek or Cyrillic ones: `nοt` with a Greek
