@@ -127,6 +127,14 @@ function main() {
     if (!plan.units.some((u) => u.relPath === relPath)) throw new ToolError(`${relPath} is not an enrolled Lean block`, 2);
     leanContract.writeContracts(tmp, plan);
 
+    // Lean's parser reads the block and its Theorems module before anything
+    // elaborates them, as the static check does.
+    const admitted = leanContract.syntaxVerdict(leanContract.syntax(tmp, [{ relPath, block }], lake));
+    if (admitted.error) throw new ToolError(admitted.error);
+    if (admitted.problems.length > 0) {
+      throw new ToolError(`The syntax audit does not admit ${relPath} or its Theorems module, so nothing is built:\n${admitted.problems.slice(0, 5).map((p) => `${p.relPath}: ${p.message}`).join('\n')}`);
+    }
+
     const theorems = `EpistemicProtocols.${ns}.Theorems`;
     const contract = `Contract.${ns}`;
     const baseline = leanContract.run(lake, ['build', theorems], tmp);
@@ -141,10 +149,10 @@ function main() {
     if (found.status !== 0 || !line) {
       throw new ToolError(`mutation-sites failed: ${found.output.slice(-2000)}`);
     }
-    const groundEnd = bytes(block, ground.end);
+    const groundRange = [bytes(block, ground.start), bytes(block, ground.end)];
     const tool = leanContract.toolGroundingSpan(block, canonicalTool);
     const toolRange = tool && tool.matches ? [bytes(block, tool.start), bytes(block, tool.end)] : null;
-    const sites = JSON.parse(line[1]).filter((s) => s.start >= groundEnd
+    const sites = JSON.parse(line[1]).filter((s) => !(s.start >= groundRange[0] && s.start < groundRange[1])
       && !(toolRange && s.start >= toolRange[0] && s.start < toolRange[1])
       && (!args.only || s.decl === args.only));
 
