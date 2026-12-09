@@ -1,5 +1,9 @@
 /-! A contract that breaks the audit's contract-side rules. -/
 
+-- A root constant named like the contract's namespace: the source still opens `Bad`, so every
+-- declaration below is still written bare inside it.
+def Bad : Nat := 0
+
 namespace Bad
 
 structure Tag where

@@ -152,17 +152,15 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
 def openedNamespaces : List Name := Syntax.openableNamespaces
 
 /-- The spellings of `n` the shadowing rule reads as written bare: each suffix of `n` after a
-    prefix that is not itself a constant. Such a prefix is a namespace, and inside it the rest is
-    written bare. A prefix that is a constant — a type, a structure, an instance — ends the
-    spellings read here: outside that constant's own dotted declarations a source reaches the name
-    qualified or by dot notation, since the syntax audit admits one single-component `namespace` per
-    source and opens only `openedNamespaces`. Inside the body of a declaration `C.d`, Lean opens `C`
-    and the rest is written bare there; this rule does not read that spelling. -/
-def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
+    prefix that is the source's own namespace `ns` or is not itself a constant. The source opens
+    `ns` for everything it declares, whether or not a constant shares that name, and a prefix that
+    is no constant is a namespace; inside either the rest is written bare. Any other prefix that is
+    a constant — a type, a structure, an instance — ends the spellings read here. -/
+def bareNames (env : Environment) (ns n : Name) : Array Name := Id.run do
   let mut out := #[]
   let mut p := n.getPrefix
   for _ in [0:n.getNumParts] do
-    if env.contains p then break
+    if env.contains p && p != ns then break
     out := out.push (n.replacePrefix p .anonymous)
     if p.isAnonymous then break
     p := p.getPrefix
@@ -216,9 +214,10 @@ def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
     apart: a declaration of another type can still elaborate at a use the core one fits. Which name
     a reader already knows is not something the environment shows, so every shadow this reads is
     reported and renamed. It reads the spellings `bareNames` gives and the methods `aliasMethod`
-    finds; a bare name inside the body of a dotted declaration under its own constant prefix, a
-    local binder and a local instance are not declarations here, and it does not read them. -/
-def auditShadowing (module : Name) (owner : String) (decls : Array (Name × ConstantInfo)) :
+    finds, from declarations and their names; how a name resolves at the place it is used — scope
+    opened inside a declaration's body, a local binder, a local instance, a receiver's type — is
+    not read here. -/
+def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × ConstantInfo)) :
     MetaM (Array String) := do
   let env ← getEnv
   let mut problems : Array String := #[]
@@ -231,7 +230,7 @@ def auditShadowing (module : Name) (owner : String) (decls : Array (Name × Cons
     | .unknown =>
       problems := problems.push s!"`{user}` is a method on `{user.getPrefix}`, which still unfolds after 8 steps — the audit cannot tell which `{user.getString!}` dot notation reaches; declare the method on a structure or inductive, or shorten the chain"
     | .none => pure ()
-    for bare in bareNames env user do
+    for bare in bareNames env ns user do
       -- A `protected` declaration is never reached by its last component alone.
       if bare.getNumParts == 1 && isProtected env n then continue
       let mut candidates : Array Name := #[]
@@ -282,7 +281,7 @@ def auditTarget (u : Target) : MetaM Report := do
   r := { r with judgments := judgments.map toString }
   if u.groundsOperations then
     r := { r with problems := r.problems ++ (← auditGrounding u contractDecls) }
-  r := { r with problems := r.problems ++ (← auditShadowing u.contract "the contract's" contractDecls) }
+  r := { r with problems := r.problems ++ (← auditShadowing u.ns u.contract "the contract's" contractDecls) }
 
   -- The Theorems module: public theorems are the guarantees, private ones helpers; it adds no
   -- axiom and no public definition, and every declaration rests only on allowed axioms and the
@@ -324,7 +323,7 @@ def auditTarget (u : Target) : MetaM Report := do
   -- A Theorems module's declarations, private helpers included, are read for shadowing as the
   -- contract's are: a guarantee that writes a helper's name states something about the helper
   -- while it reads as a statement about the core declaration of that name.
-  r := { r with problems := r.problems ++ (← auditShadowing u.theorems "the Theorems module's" theoremDecls) }
+  r := { r with problems := r.problems ++ (← auditShadowing u.ns u.theorems "the Theorems module's" theoremDecls) }
 
   if u.judgmentsAllowed && r.guarantees.isEmpty then
     r := { r with problems := r.problems.push s!"`{u.theorems}` states no public theorem — the contract's guarantees are its public theorems" }
