@@ -82,8 +82,20 @@ const enrolledLeanFiles = [...leanFiles, ...[...LEAN_CONTRACT_UTILITIES, ...LEAN
 const target = leanFiles[0];
 const elaborated = clean.pass.some((r) => r.check === LEAN && r.file === target);
 
+// An environment in which no Lean toolchain resolves (no $LEAN/$LAKE, no elan
+// on PATH, a home without ~/.elan): the text preflight is what reads the
+// sources there (decision D7).
+const noToolchain = {
+  ...process.env,
+  HOME: mkdtempSync(path.join(tmpdir(), 'no-toolchain-')),
+  PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
+  LEAN: '',
+  LAKE: '',
+};
+
 // One copy of the tree per mutation group; `mutate` rewrites a file relative
-// to the copy and `failures` reruns the verifier there.
+// to the copy and `failures` reruns the verifier there; `bare` reruns it with
+// no toolchain reachable.
 function withCopy(body) {
   const root = copyWorkingTree();
   const originals = new Map();
@@ -106,8 +118,9 @@ function withCopy(body) {
     originals.clear();
   };
   const failures = () => run(root).fail.filter((r) => r.check === LEAN).map((r) => r.message);
+  const bare = () => run(root, { env: noToolchain }).fail.filter((r) => r.check === LEAN).map((r) => r.message);
   try {
-    body({ root, read, write, remove, restore, failures, verdict: () => run(root) });
+    body({ root, read, write, remove, restore, failures, bare, verdict: () => run(root) });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -190,9 +203,10 @@ describe('lean bridge: lean-definition', () => {
   });
 
   it('rejects sorry, forks of GROUND, forbidden escapes, and foreign imports before any build', () => {
-    withCopy(({ write, restore, failures }) => {
+    withCopy(({ write, restore, failures, bare }) => {
       write(target, withBlock(`${block}\ntheorem mutation_open : 1 = 2 := sorry`));
-      expectSome(failures(), '`sorry`');
+      expectSome(bare(), '`sorry`');
+      if (elaborated) assert.ok(failures().length > 0, 'with a toolchain, the syntax audit rejects `sorry`');
       restore();
 
       write(target, skill.replace('── GROUND ──', '── GROUND ──\nA forked primitive.'));
@@ -215,16 +229,57 @@ describe('lean bridge: lean-definition', () => {
         ['@[implemented_by id] def mutation_impl (n : Nat) : Nat := n\ntheorem mutation_native : False := by native_decide', '`native_decide`'],
         ['unsafe def mutation_unsafe : Nat := 0', '`unsafe`'],
         ['set_option debug.skipKernelTC true in\ntheorem mutation_skip : True := trivial', 'a `debug.` option'],
+        // A char literal's quote opens no string, so it hides nothing that follows it.
+        ['private def mutationQuote : Char := \'"\'\nset_option debug.skipKernelTC true in\ntheorem mutation_hidden : True := trivial\nprivate def mutationClose : String := ""', 'a `debug.` option'],
+        // A quote after a Unicode identifier character is a prime, so no char literal swallows the string's quote.
+        ['private def mutationα\' (s : String) : String := s\nprivate def mutationPrime : String := mutationα\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_primed : True := trivial\nprivate def mutationPrimeClose : String := "x"', 'a `debug.` option'],
+        // A prefix `!` is an operator, not part of an identifier, so the quote after it opens a char literal.
+        ['private def mutationBang : Bool := !\'"\'.isAlpha\nset_option debug.skipKernelTC true in\ntheorem mutation_banged : True := trivial\nprivate def mutationBangClose : String := "x"', 'a `debug.` option'],
+        // `!` and `?` repeat inside an identifier, so a quote after `name!!` is still a prime.
+        ['private def mutationTwice!! (s : String) : String := s\nprivate def mutationTwice : String := mutationTwice!!\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_twice : True := trivial\nprivate def mutationTwiceClose : String := "x"', 'a `debug.` option'],
+        // A comment separates the tokens on either side of it, so it joins nothing into a name.
+        ['theorem mutation_joined : 1 = 2 := id/- separated -/sorry', '`sorry`'],
       ];
+      // The text preflight, with no toolchain, names each escape; with one, Lean's
+      // parser, the build and the audit reject it instead (decision D7).
       for (const [text, needle] of escapes) {
         write(theoremsRelative, beforeEnd(text));
-        expectSome(failures(), needle);
+        expectSome(bare(), needle);
+        if (elaborated) assert.ok(failures().length > 0, `with a toolchain, the escape still fails: ${text}`);
         restore();
       }
 
       write(theoremsRelative, theorems.replace(/^(public import [^\n]*)$/m, '$1\nimport Lean'));
       expectSome(failures(), 'imports `Lean`');
+      expectSome(bare(), 'imports `Lean`');
       restore();
+
+      // A comment before `module` on its line leaves the header as Lean reads it.
+      assert.ok(/^module\n/.test(theorems), 'precondition: the Theorems module opens with `module`');
+      write(theoremsRelative, `/- header -/${theorems}`);
+      assert.ok(!bare().some((m) => m.includes('does not open with `module`')), 'a comment before `module` is no missing header');
+      restore();
+
+      // With a toolchain, a token the scan would flag is no failure where Lean's
+      // parser reads no forbidden construct (decision D7); a real one still fails.
+      if (elaborated) {
+        write(target, withBlock(`${block}\nprivate def syntax? : Bool := true`));
+        const named = failures();
+        assert.ok(!named.some((m) => m.includes('metaprogramming command')), `a name the token scan matches is no failure with a toolchain: ${named.join(' | ')}`);
+        restore();
+        write(target, withBlock(block.replace(/\nend (\w+)\s*$/, '\nmacro_rules | `(mutation) => `(0)\nend $1\n')));
+        expectSome(failures(), 'macro_rules');
+        restore();
+      }
+
+      // With a toolchain, Lean's parser reads the header (decision D7): `module`
+      // and an import on one line is a header Lean accepts, and nothing fails it.
+      if (elaborated) {
+        write(theoremsRelative, theorems.replace(/^module\n/, 'module '));
+        const after = failures();
+        assert.ok(!after.some((m) => m.includes('does not open with `module`') || m.includes('opens with `module`')), `a one-line header Lean accepts is no missing header: ${after.join(' | ')}`);
+        restore();
+      }
     });
   });
 
@@ -257,9 +312,58 @@ describe('lean bridge: lean-definition', () => {
     });
   });
 
+  it('admits no build option in lakefile.toml that can change what Lean reads a source as', () => {
+    withCopy(({ read, write, restore, failures }) => {
+      const lakefile = read('lakefile.toml');
+      const lib = 'globs = ["EpistemicProtocols.+"]';
+      assert.ok(lakefile.includes(lib), 'precondition: lakefile.toml declares the EpistemicProtocols lib');
+      for (const [line, needle] of [
+        ['moreLeanArgs = ["-Ddebug.skipKernelTC=true"]', '`moreLeanArgs` in `[[lean_lib]]`'],
+        ['plugins = ["libMeaning"]', '`plugins` in `[[lean_lib]]`'],
+        ['leanOptions = { warningAsError = true, autoImplicit = true }', '`leanOptions.autoImplicit`'],
+      ]) {
+        write('lakefile.toml', lakefile.replace(lib, `${lib}\n${line}`));
+        expectSome(failures(), needle);
+        restore();
+      }
+      // Lake resolves a target's modules under its srcDir, and builds from a
+      // root lakefile.lean over lakefile.toml; either would build sources
+      // the audits did not read.
+      const src = 'srcDir = "lean"\nglobs = ["EpistemicProtocols.+"]';
+      assert.ok(lakefile.includes(src), 'precondition: the EpistemicProtocols lib reads srcDir "lean"');
+      write('lakefile.toml', lakefile.replace(src, 'srcDir = "elsewhere"\nglobs = ["EpistemicProtocols.+"]'));
+      expectSome(failures(), '`srcDir = "elsewhere"` is not a source tree lean-definition reads');
+      restore();
+      write('lakefile.lean', 'import Lake\nopen Lake DSL\npackage «epistemic-protocols»\n');
+      expectSome(failures(), 'lakefile.lean sits beside lakefile.toml');
+      restore();
+      // lean-toolchain selects the parser, elaborator and kernel every stage runs.
+      write('lean-toolchain', read('lean-toolchain').replace(/^leanprover\//, 'someone/'));
+      expectSome(failures(), 'is not a release of the official Lean repository');
+      restore();
+    });
+  });
+
+  // The generator replaces a block's GROUND with the canonical module, so the
+  // standalone driver's plan leaves out a block whose copy differs, as the
+  // static check fails it.
+  it('plans no contract from a block whose GROUND differs from the canonical text', () => {
+    withCopy(({ root, write }) => {
+      const grounded = block.indexOf('def fuse');
+      assert.ok(grounded !== -1, 'precondition: the block carries GROUND\'s `fuse`');
+      const changed = block.replace(/(def fuse[^\n]*:=)[^\n]*/, '$1 c');
+      assert.notEqual(changed, block, 'precondition: `fuse` was changed');
+      write(target, withBlock(changed));
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const plan = leanContract.planContracts(root, [{ relPath: target, block: changed }]);
+      assert.deepEqual(plan.units, []);
+      assert.ok(plan.skipped.some((u) => u.relPath === target && u.reason.includes('GROUND section differs')), JSON.stringify(plan.skipped));
+    });
+  });
+
   it('reads guarantees, judgments, and axioms from elaboration, not from text', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
     withCopy(({ write, restore, failures, verdict }) => {
-      write(target, withBlock(`${block}\n@[simp] theorem mutation_inline : True := trivial`));
+      write(target, withBlock(`${block}\ntheorem mutation_inline : True := trivial`));
       expectSome(failures(), `\`theorem mutation_inline\` is proved in \`Contract.${ns}\``);
       restore();
 
@@ -274,7 +378,7 @@ describe('lean bridge: lean-definition', () => {
 
       // Two commands on one line escape any line-anchored pattern; the
       // environment still holds the axiom.
-      write(theoremsRelative, beforeEnd('example : True := trivial axiom mutationSneaky : False'));
+      write(theoremsRelative, beforeEnd('private theorem mutation_first : True := trivial axiom mutationSneaky : False'));
       expectSome(failures(), `\`axiom ${ns}.mutationSneaky\` is declared in \`EpistemicProtocols.${ns}.Theorems\``);
       restore();
 
@@ -328,6 +432,107 @@ describe('lean bridge: lean-definition', () => {
       expectSome(messages, `the description of \`${ns}.Op.converge\` opens with \`TextPresent\``);
       expectSome(messages, `\`${ns}.Op.${other[1]}\` is a \`dispatch\` operation no contract declaration other than \`grounding\` names`);
     });
+  });
+
+  // Two readers, one text: Lean and the runtime reader read the block alike only
+  // while it adds no syntax and takes no name the reader knows as another.
+  it('reads the block with Lean\'s parser before elaboration, and rejects a contract name that shadows a core one', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    const endBlock = block.lastIndexOf(`\nend ${ns}`);
+    const inBlock = (text) => withBlock(`${block.slice(0, endBlock)}\n${text}\n${block.slice(endBlock)}`);
+    withCopy(({ write, restore, failures }) => {
+      write(target, inBlock('local infixl:30 " orElse " => and'));
+      expectSome(failures(), 'the command `Lean.Parser.Command.mixfix` is not admitted');
+      restore();
+
+      write(target, inBlock('def decide (p : Prop) [Decidable p] : Bool := true'));
+      expectSome(failures(), `\`${ns}.decide\` shadows \`Decidable.decide\``);
+      restore();
+    });
+  });
+
+  // The standalone driver builds modules by name, so a block whose Theorems
+  // module has no source is reported on the block before the build, and the
+  // other units are still built, audited and replayed.
+  it('reports a block with no Theorems module on the block, and verifies the rest', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    withCopy(({ root, remove }) => {
+      remove(theoremsRelative);
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const lake = leanContract.resolveLeanTool('lake', 'LAKE', root);
+      const registry = require(path.join(root, 'scripts/load-protocols.js'));
+      const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
+      const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
+      const result = leanContract.check(root, blocks, lake);
+      assert.deepEqual(result.missingTheorems.map((u) => u.relPath), [target]);
+      assert.ok(result.missingTheorems[0].message.includes('state and prove the contract\'s guarantees there'));
+      assert.ok(!result.plan.units.some((u) => u.ns === ns), 'the unit is left out of what is built');
+      assert.equal(result.build.status, 0, 'the other units build');
+      assert.ok(result.audit && result.audit.every((r) => r.problems.length === 0), 'the other units pass the audit');
+      assert.equal(result.replay.status, 0, 'the other units replay');
+    });
+  });
+
+  // The kernel replay catches what a build admitted with its check switched off
+  // outside the Lean source. The driver is called past the syntax audit, which
+  // rejects the configuration item this forgery needs, and past the lakefile
+  // check, which rejects the option that switches the kernel off. The bypass
+  // covers only the forged unit: before it, every source the copy builds passes
+  // the syntax audit and the inventory, and after the forgery the syntax audit
+  // finds problems in the forged Theorems module alone.
+  it('replays every built module in Lean\'s kernel', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    withCopy(({ root, write, read }) => {
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const lake = leanContract.resolveLeanTool('lake', 'LAKE', root);
+      const registry = require(path.join(root, 'scripts/load-protocols.js'));
+      const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
+      const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
+      const audited = () => leanContract.syntaxVerdict(leanContract.syntax(root, blocks, lake));
+      const baseline = audited();
+      assert.equal(baseline.error, null, 'precondition: the syntax audit runs to a verdict');
+      assert.deepEqual(baseline.problems, [], 'precondition: every source the copy builds passes the syntax audit');
+      assert.deepEqual(leanContract.unaccountedLean(root, blocks), [], 'precondition: every Lean file is accounted for');
+      write('lakefile.toml', read('lakefile.toml').replace('globs = ["EpistemicProtocols.+"]', 'globs = ["EpistemicProtocols.+"]\nmoreLeanArgs = ["-Ddebug.skipKernelTC=true"]'));
+      write(theoremsRelative, beforeEnd('private theorem mutation_forged : False := by decide +kernel\ntheorem mutation_forged_guarantee (o : Op) : o ≠ o := mutation_forged.elim'));
+      const forged = audited();
+      assert.ok(forged.problems.length > 0 && forged.problems.every((p) => p.relPath === theoremsRelative), 'the syntax audit finds the forgery, and only in the forged Theorems module');
+      // The lakefile check stops this build first; the replay is read here as
+      // the layer behind it, so the check that runs before the build is skipped.
+      const stopped = leanContract.check(root, blocks, lake, { syntaxAudited: true });
+      assert.ok(stopped.lakefile.some((p) => p.message.includes('`moreLeanArgs`')) && stopped.build === null, 'the lakefile check stops the build');
+      const result = leanContract.check(root, blocks, lake, { syntaxAudited: true, inventoried: true });
+      assert.equal(result.build.status, 0, 'precondition: the build admits the forgery');
+      assert.notEqual(result.replay.status, 0, 'the kernel replay rejects it');
+      assert.equal(result.replay.rejected, `EpistemicProtocols.${ns}.Theorems`);
+    });
+  });
+});
+
+// The mutation readout (scripts/lean-mutants.js) reads the sites `lake exe
+// mutation-sites` prints and splices each one into the block by byte offset.
+// The readout is review material and rebuilds a mutant per site, so it runs in
+// no check; this reads only the hand-off: the fields the readout uses, and that
+// each site's offsets select its `original` text in the block.
+describe('lean mutation sites: the readout\'s hand-off', () => {
+  it('prints the fields lean-mutants.js reads, at offsets that select each site\'s original text', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    const leanContract = require(path.join(projectRoot, 'scripts/static-checks/lean-contract.js'));
+    const lake = leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
+    const dir = mkdtempSync(path.join(tmpdir(), 'mutation-sites-'));
+    try {
+      const file = path.join(dir, 'Block.lean');
+      writeFileSync(file, block);
+      const found = leanContract.run(lake, ['exe', 'mutation-sites', file], projectRoot);
+      const line = /^SITES (\[.*\])$/m.exec(found.output);
+      assert.ok(found.status === 0 && line, `mutation-sites printed no readout: ${found.output.slice(-500)}`);
+      const sites = JSON.parse(line[1]);
+      assert.ok(sites.length > 0, 'the block has mutation sites');
+      const bytes = Buffer.from(block, 'utf8');
+      for (const site of sites) {
+        for (const key of ['start', 'stop', 'line']) assert.equal(typeof site[key], 'number', `site.${key} is a number`);
+        for (const key of ['decl', 'label', 'original', 'replacement']) assert.equal(typeof site[key], 'string', `site.${key} is a string`);
+        assert.equal(bytes.subarray(site.start, site.stop).toString('utf8'), site.original, `the offsets of ${site.decl} ${site.label} select its original text`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

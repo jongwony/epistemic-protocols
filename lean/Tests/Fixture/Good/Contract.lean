@@ -31,4 +31,9 @@ def grounding : Op → Annot × String
 /-- The operation a number is handed off through: none for zero. -/
 def sentBy (k : Nat) : Option Op := if k = 0 then none else some .send
 
+-- A method on a shared type, as a block writes it on its own copy of TOOL GROUNDING: the type is
+-- `ToolGrounding.Interaction` here, as in a generated contract, so the method is dotted under a
+-- type and no bare `decide` is read for it.
+def Interaction.decide (_ : Interaction) : Bool := true
+
 end Good

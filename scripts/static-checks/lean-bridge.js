@@ -2,8 +2,8 @@
  * Lean bridge layer: the text that hands an enrolled Definition block to Lean,
  * and the check that runs Lean on it. Extraction of the block and its section
  * markers from Markdown, enrollment of each block as a `Contract.<NS>` module,
- * and `lean-definition`, which elaborates each block standalone, builds the
- * package with `lake build --wfail` and reads the checked-in audit's readout.
+ * and `lean-definition`, whose stages and their order are
+ * `checkLeanDefinition` below.
  */
 
 const fs = require('fs');
@@ -53,26 +53,47 @@ function extractLeanDefinition(content) {
 // Lean source with comments removed, for token-level predicates that must not
 // read doc prose (a doc comment may name `sorry` or `axiom` as words).
 function stripLeanComments(source) {
+  // Whether the scan is inside an identifier, as Lean's tokenizer reads one: it
+  // starts at a letter or `_` (not λ, Π, Σ) and goes on through letters,
+  // digits, subscripts, `_`, `'`, `!` and `?`. Inside one a quote is a prime;
+  // anywhere else it may open a char literal.
+  const identStart = /[\p{L}_]/u;
+  const identRest = /[\p{L}\p{N}_'!?₀-ₜᵢ-ᵪⱼ]/u;
+  let ident = false;
   let out = '';
   let depth = 0;
   for (let i = 0; i < source.length; i++) {
-    if (source.startsWith('/-', i)) { depth++; i++; continue; }
+    // A comment separates the tokens on either side of it, as it does for Lean.
+    if (source.startsWith('/-', i)) { if (depth === 0) out += ' '; depth++; i++; ident = false; continue; }
     if (depth > 0 && source.startsWith('-/', i)) { depth--; i++; continue; }
     if (depth > 0) { if (source[i] === '\n') out += '\n'; continue; }
     if (source.startsWith('--', i)) {
       const nl = source.indexOf('\n', i);
       if (nl === -1) break;
       i = nl - 1;
+      ident = false;
       continue;
+    }
+    // A char literal ('"', '\'', '\n') is one token: its quote opens no string.
+    if (source[i] === "'" && !ident) {
+      const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
+      if (char) {
+        out += "' '";
+        i += char[0].length - 1;
+        continue;
+      }
     }
     if (source[i] === '"') {
       let end = i + 1;
       while (end < source.length && source[end] !== '"') end += source[end] === '\\' ? 2 : 1;
       out += '""';
       i = end;
+      ident = false;
       continue;
     }
-    out += source[i];
+    const c = source[i];
+    ident = ident ? identRest.test(c) || c === '.' : identStart.test(c) && !'λΠΣ'.includes(c);
+    out += c;
   }
   return out;
 }
@@ -101,11 +122,17 @@ function stripLeanComments(source) {
 // sections — GROUND and the vocabulary opening TOOL GROUNDING — against their
 // canonical files, the repository inventory under `lean/`, and a token
 // preflight over the Lean sources that a cheap scan catches before any build.
+// With a toolchain, Lean's parser reads each block and the Theorems and shared
+// modules before anything is elaborated (`lake exe syntax-audit`,
+// `lean/Audit/Syntax.lean`), and after the build Lean's kernel replays those
+// modules (`lake exe kernel-replay`).
 
 
 // Commands and options that can close a goal, add an assumption, or skip the
-// kernel without a declaration the audit would see. A preflight: the audit's
-// axiom and escape readout is the authority for what reaches the environment.
+// kernel without a declaration the audit would see. A preflight that runs with
+// no toolchain: with one, Lean's own parser (the syntax audit) is the authority
+// for what the text contains, the audit's axiom and escape readout for what
+// reaches the environment, and the kernel replay for what was checked.
 const LEAN_FORBIDDEN = [
   [/(?<![\w'.])sorry(?![\w'])/, '`sorry`'],
   [/(?<![\w'.])admit(?![\w'])/, '`admit`'],
@@ -129,22 +156,15 @@ function leanLint(label, source) {
   return problems;
 }
 
-// A Theorems module opens with `module` and imports only the contract it
-// proves guarantees about and the shared sections, GROUND and TOOL GROUNDING.
-const SHARED_IMPORTS = Object.freeze({
-  Ground: ['EpistemicProtocols.Ground'],
-  ToolGrounding: ['EpistemicProtocols.ToolGrounding'],
-});
-
+// A Theorems module opens with `module` and imports only what
+// `theoremsImportsAllowed` (lean-contract.js) admits. This is the text
+// preflight's reading of the imports, which runs with no toolchain; with one,
+// the syntax audit's parsed header is the reading that counts.
 function leanTheoremsImports(label, source, ns) {
-  const allowed = new Set(SHARED_IMPORTS[ns] || [
-    `Contract.${ns}`,
-    'EpistemicProtocols.Ground', 'EpistemicProtocols.Ground.Theorems',
-    'EpistemicProtocols.ToolGrounding', 'EpistemicProtocols.ToolGrounding.Theorems',
-  ]);
+  const allowed = leanContract.theoremsImportsAllowed(ns);
   const problems = [];
   const code = stripLeanComments(source);
-  if (!/^module\s*$/m.test(code.split('\n').find(line => line.trim() !== '') || '')) {
+  if ((code.split('\n').find(line => line.trim() !== '') || '').trim() !== 'module') {
     problems.push(`${label} does not open with \`module\` — its proofs stay private only under the module system`);
   }
   for (const m of code.matchAll(/^\s*(?:public\s+|meta\s+)*import\s+(?:all\s+)?([\w.]+)/gm)) {
@@ -153,20 +173,6 @@ function leanTheoremsImports(label, source, ns) {
   return problems;
 }
 
-function leanFilesUnder(dir, rel = '') {
-  const files = [];
-  if (!fs.existsSync(dir)) return files;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const relPath = path.join(rel, entry.name);
-    if (entry.isDirectory()) {
-      if (relPath === '.contract') continue;
-      files.push(...leanFilesUnder(path.join(dir, entry.name), relPath));
-    } else if (entry.name.endsWith('.lean')) {
-      files.push(path.join('lean', relPath));
-    }
-  }
-  return files;
-}
 
 function checkLeanDefinition(ctx) {
   const { projectRoot, results, protocolInputs, records, LEAN_CONTRACT_UTILITIES, LEAN_CONTRACT_CONTRIBUTOR_SKILLS, CANONICAL_PROTOCOL_SET } = ctx;
@@ -177,6 +183,15 @@ function checkLeanDefinition(ctx) {
     return fs.existsSync(full) ? extract(fs.readFileSync(full, 'utf8')) : null;
   };
   const canonicalGround = canonical(leanContract.CANONICAL_GROUND, leanContract.canonicalGroundText);
+  // With a toolchain, Lean's parser is the authority for what a Lean source
+  // contains (decision D7): the syntax audit reads each Theorems header and
+  // every command, modifier and term, and the build (warnings as errors) and
+  // the audit's axiom readout see what reaches the environment. The text
+  // preflight — the token scan and the header test — runs only where no
+  // toolchain is reachable.
+  const parserReads = Boolean(leanContract.resolveLeanTool('lean', 'LEAN', projectRoot) && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot));
+  const tokenPreflight = (label, text) => (parserReads ? [] : leanLint(label, text));
+  const headerPreflight = (rel, text, ns) => (parserReads ? [] : leanTheoremsImports(rel, text, ns));
   const canonicalTool = canonical(leanContract.CANONICAL_TOOL_GROUNDING, leanContract.canonicalToolGroundingText);
   // The shared sections: each canonical module and the Theorems module proving its guarantees.
   const SHARED = [
@@ -186,7 +201,6 @@ function checkLeanDefinition(ctx) {
   const blocks = [];
   const failedFiles = new Set();
   const namespaces = new Map();
-  const expectedLean = new Set(SHARED.flatMap(({ module, theorems }) => [module, theorems]));
 
   // Enrollment: every canonical protocol, every utility listed in
   // LEAN_CONTRACT_UTILITIES, and every contributor skill listed in
@@ -212,7 +226,7 @@ function checkLeanDefinition(ctx) {
       fail(relPath, 'Definition opens a ```lean fence that never closes');
       continue;
     }
-    const problems = leanLint('Lean Definition block', source);
+    const problems = tokenPreflight('Lean Definition block', source);
     const ns = leanContract.blockNamespace(source);
     const ground = leanContract.groundSpan(source);
     if (!ns) problems.push('Lean Definition block opens no `namespace`');
@@ -241,11 +255,10 @@ function checkLeanDefinition(ctx) {
     if (ns) {
       namespaces.set(ns, relPath);
       theoremsRel = leanContract.theoremsModulePath(ns);
-      expectedLean.add(theoremsRel);
       const theoremsFull = path.join(projectRoot, theoremsRel);
       if (fs.existsSync(theoremsFull)) {
         const text = fs.readFileSync(theoremsFull, 'utf8');
-        const own = [...leanLint(theoremsRel, text), ...leanTheoremsImports(theoremsRel, text, ns)];
+        const own = [...tokenPreflight(theoremsRel, text), ...headerPreflight(theoremsRel, text, ns)];
         for (const message of own) fail(theoremsRel, message);
         if (own.length > 0) problems.push(`${theoremsRel} does not pass the Lean preflight`);
       } else {
@@ -265,22 +278,23 @@ function checkLeanDefinition(ctx) {
         continue;
       }
       const text = fs.readFileSync(full, 'utf8');
-      const problems = leanLint(rel, text);
-      if (rel === theorems) problems.push(...leanTheoremsImports(rel, text, ns));
+      const problems = tokenPreflight(rel, text);
+      if (rel === theorems) problems.push(...headerPreflight(rel, text, ns));
       for (const message of problems) fail(rel, message);
       if (problems.length > 0) failedFiles.add(rel);
     }
   }
 
-  // A Lean file the package does not account for proves nothing the runtime
-  // surface carries, and is elaborated by nothing here. The audit and its
-  // fixtures are tooling, not contract.
-  const tooling = (rel) => leanContract.LEAN_TOOLING_DIRS.some((dir) => rel.startsWith(dir + path.sep));
-  for (const rel of leanFilesUnder(path.join(projectRoot, 'lean'))) {
-    if (!expectedLean.has(rel) && !tooling(rel)) fail(rel, 'Lean file is neither a canonical shared section (GROUND, TOOL GROUNDING) or its Theorems module, a Theorems module of an enrolled Lean block, nor the audit tooling under lean/Audit or lean/Tests');
-  }
+  // A Lean source the package does not account for, or a symbolic link Lake
+  // would follow, is read by no audit; nothing is built while one exists.
+  const unaccounted = leanContract.unaccountedLean(projectRoot, blocks);
+  for (const { relPath, reason } of unaccounted) fail(relPath, leanContract.UNACCOUNTED_MESSAGE[reason]);
+  // A build option in lakefile.toml can change what Lean reads a source as
+  // while every audit still passes; nothing is built while one is there.
+  const lakefile = leanContract.lakefileProblems(projectRoot);
+  for (const { relPath, message } of lakefile) fail(relPath, message);
 
-  if (blocks.length === 0) return;
+  if (blocks.length === 0 || unaccounted.length > 0 || lakefile.length > 0) return;
   const lean = leanContract.resolveLeanTool('lean', 'LEAN', projectRoot);
   const lake = lean && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
   if (!lean || !lake) {
@@ -291,6 +305,31 @@ function checkLeanDefinition(ctx) {
     }
     return;
   }
+
+  // Before anything is elaborated, Lean's own parser reads every block, every
+  // Theorems module and the shared modules against core Lean's tables (the
+  // syntax audit, `lean/Audit/Syntax.lean`). A block it does not admit is not
+  // elaborated; a Theorems or shared module it does not admit stops the build,
+  // which would elaborate it.
+  const parsed = leanContract.syntax(projectRoot, blocks, lake);
+  const syntaxVerdict = leanContract.syntaxVerdict(parsed);
+  if (syntaxVerdict.error) {
+    fail('lean/Audit/Syntax.lean', syntaxVerdict.error);
+    return;
+  }
+  let unparsedModule = false;
+  const owners = new Map();
+  for (const { relPath, of, message, module } of syntaxVerdict.problems) {
+    fail(relPath, message);
+    failedFiles.add(relPath);
+    if (of) owners.set(`${of}\0${relPath}`, { of, relPath });
+    if (module) unparsedModule = true;
+  }
+  for (const { of, relPath } of owners.values()) {
+    fail(of, `${relPath} does not pass the syntax audit`);
+    failedFiles.add(of);
+  }
+  if (unparsedModule) return;
 
   // The runtime surface: each block elaborates standalone, as a reader loads it.
   for (const { relPath, block } of blocks) {
@@ -313,7 +352,7 @@ function checkLeanDefinition(ctx) {
   // The package, through the one driver: generated contracts, GROUND, and every
   // Theorems module built with warnings as errors, then the Lean audit.
   const ready = blocks.filter(b => !failedFiles.has(b.relPath));
-  const result = leanContract.check(projectRoot, ready, lake);
+  const result = leanContract.check(projectRoot, ready, lake, { syntaxAudited: true, inventoried: true });
   const shared = new Set(SHARED.map(({ ns }) => ns));
   const units = [...SHARED.map(({ ns, module }) => ({ relPath: module, ns })), ...result.plan.units];
   if (result.build.status !== 0 || result.build.diagnostics.length > 0) {
@@ -332,11 +371,11 @@ function checkLeanDefinition(ctx) {
     return;
   }
   if (result.auditError) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) printed an unreadable readout: ${result.auditError}`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) printed an unreadable readout: ${result.auditError}`);
     return;
   }
   if (!result.audit) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) printed no readout: ${leanContract.diagnostics(result.lint.output).slice(0, 3).join(' | ') || result.lint.output.trim().split('\n').slice(-3).join(' | ') || `exit ${result.lint.status}`}`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) printed no readout: ${leanContract.diagnostics(result.lint.output).slice(0, 3).join(' | ') || result.lint.output.trim().split('\n').slice(-3).join(' | ') || `exit ${result.lint.status}`}`);
     return;
   }
 
@@ -364,16 +403,43 @@ function checkLeanDefinition(ctx) {
       check: CHECK,
       file: relPath,
       message: shared.has(ns)
-        ? `Canonical ${ns} elaborates, and ${SHARED.find(s => s.ns === ns).theorems} proves its ${report.guarantees.length} guarantee(s); the Lean audit finds no project axiom`
-        : `Lean Definition block elaborates standalone, and ${block.theoremsRel} proves ${report.guarantees.length} guarantee(s)${report.helpers.length > 0 ? ` with ${report.helpers.length} private helper(s)` : ''}; the Lean audit admits only propext, Classical.choice, Quot.sound and ${report.judgments.length} documented judgment(s), each inhabited by a witness that assumes nothing, and grounds every operation in the shared TOOL GROUNDING vocabulary`,
+        ? `Canonical ${ns} passes the syntax audit and elaborates, and ${SHARED.find(s => s.ns === ns).theorems} proves its ${report.guarantees.length} guarantee(s); the Lean audit finds no project axiom, and Lean's kernel replays both modules`
+        : `Lean Definition block passes the syntax audit and elaborates standalone, and ${block.theoremsRel} proves ${report.guarantees.length} guarantee(s)${report.helpers.length > 0 ? ` with ${report.helpers.length} private helper(s)` : ''}; the Lean audit admits only propext, Classical.choice, Quot.sound and ${report.judgments.length} documented judgment(s), each inhabited by a witness that assumes nothing, and grounds every operation in the shared TOOL GROUNDING vocabulary; Lean's kernel replays the contract and its Theorems module`,
     });
   }
   if (result.lint.status !== 0 && problemCount === 0) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status ${result.lint.status} though its readout lists no problem — no unit passes on a readout its own exit status contradicts`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) exited with status ${result.lint.status} though its readout lists no problem — no unit passes on a readout its own exit status contradicts`);
     return;
   }
   if (result.lint.status === 0 && problemCount > 0) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
+  }
+
+  // Lean's kernel replays every built declaration (`lake exe kernel-replay`). The build
+  // admitted what it rejects only if a check was switched off where the module
+  // was built — an option set outside the Lean source, such as
+  // `-Ddebug.skipKernelTC` in lakefile.toml — or the environment was altered.
+  // A unit passes only on a readout that names every module it was asked to
+  // replay; a readout missing, or one naming fewer, vouches for nothing.
+  const replay = result.replay.findings;
+  if (replay.error) {
+    fail('lean/Audit/Replay.lean', replay.error);
+    return;
+  }
+  if (replay.rejected) {
+    const { module, declaration, duplicate, excerpt } = replay.rejected;
+    const owner = module && units.find(({ ns }) => shared.has(ns)
+      ? module === `EpistemicProtocols.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`
+      : module === `Contract.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`);
+    const where = owner ? owner.relPath : 'lakefile.toml';
+    if (duplicate) {
+      fail(where, `The kernel replay (\`lake exe kernel-replay\`) cannot vouch for \`${module}\`: ${excerpt} — rename the declaration so each built module's declarations reach the kernel`);
+    } else {
+      fail(where, `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${declaration ? ` at \`${declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml), a part of the build is missing, or the environment was altered`);
+    }
+    // The replay stops at the first declaration it cannot vouch for, so no
+    // unit's replay is vouched for and none passes.
+    return;
   }
   results.pass.push(...passes);
 }

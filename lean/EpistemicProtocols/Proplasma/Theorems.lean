@@ -71,7 +71,7 @@ private theorem step (ai : AITurns P) (c : Context P) (u : Utterance P) (us : Li
 theorem contrasted_on_constitute (ai : AITurns P) (c : Context P) (us : List (Utterance P))
     (r : DirectionalContrast P) (h : preview ai c us = .contrasted r) :
     ∃ (c₁ : Context P) (d : Direction), filledValue (closing c₁) = some (.constitute d) ∧
-      r.harvest = harvestOf c₁ d ∧ r.context = discard c₁ := by
+      r.harvest = harvestOf c₁ d ∧ r.context = discardProbes c₁ := by
   induction us generalizing c with
   | nil => simp [preview] at h
   | cons u us ih =>

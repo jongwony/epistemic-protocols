@@ -415,10 +415,10 @@ def carry (ai : AITurns P) : Nat → Context P → Context P
     `discardFailed`. -/
 axiom cleanup : Context P → List (Evidence P)
 
-def discard (c : Context P) : Context P := c ++ (cleanup c).map (·.val)
+def discardProbes (c : Context P) : Context P := c ++ (cleanup c).map (·.val)
 
 def constituted (c : Context P) (d : Direction) : DirectionalContrast P :=
-  let c₁ := discard c
+  let c₁ := discardProbes c
   ⟨c₁, purpose c₁, harvestOf c d, discardTrace c₁, dissent c⟩
 
 open Classical in
