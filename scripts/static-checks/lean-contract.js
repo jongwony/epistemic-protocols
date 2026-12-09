@@ -551,8 +551,16 @@ function replayModules(plan) {
 // `auditError` says why a printed readout did not parse. A stage that did not
 // run is null.
 function check(root, blocks, lake, { syntaxAudited = false, inventoried = false } = {}) {
-  const plan = planContracts(root, blocks);
-  const result = { plan, inventory: [], lakefile: [], syntax: null, build: null, lint: null, audit: null, replay: null };
+  const planned = planContracts(root, blocks);
+  // A unit whose Theorems module has no source states no guarantee to build: it
+  // is reported on its block, and the other units are built, audited and
+  // replayed without it.
+  const missingTheorems = planned.units
+    .filter((u) => !fs.existsSync(path.join(root, theoremsModulePath(u.ns))))
+    .map(({ relPath, ns }) => ({ relPath, ns, message: `module \`EpistemicProtocols.${ns}.Theorems\` has no source (${theoremsModulePath(ns)}) — state and prove the contract's guarantees there` }));
+  const missing = new Set(missingTheorems.map((u) => u.ns));
+  const plan = { ...planned, units: planned.units.filter((u) => !missing.has(u.ns)) };
+  const result = { plan, missingTheorems, inventory: [], lakefile: [], syntax: null, build: null, lint: null, audit: null, replay: null };
   if (!inventoried) {
     result.inventory = unaccountedLean(root, blocks);
     result.lakefile = lakefileProblems(root);
@@ -683,6 +691,7 @@ if (require.main === module) {
       for (const { relPath, message } of verdict.problems) console.error(`${relPath}: ${message}`);
       process.exit(1);
     }
+    for (const { relPath, message } of result.missingTheorems) console.error(`${relPath}: ${message}`);
     if (result.build.status !== 0) {
       process.stdout.write(result.build.output);
       process.exit(1);
@@ -691,6 +700,6 @@ if (require.main === module) {
     const { findings } = result.replay;
     if (findings.error) console.error(findings.error);
     if (findings.rejected) console.error(`kernel replay cannot vouch for ${findings.rejected.module || 'a built module'}${findings.rejected.declaration ? ` at ${findings.rejected.declaration}` : ''}: ${findings.rejected.excerpt}`);
-    process.exit(result.lint.status === 0 && result.audit && !findings.error && !findings.rejected ? 0 : 1);
+    process.exit(result.lint.status === 0 && result.audit && !findings.error && !findings.rejected && result.missingTheorems.length === 0 ? 0 : 1);
   }
 }

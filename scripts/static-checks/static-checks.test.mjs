@@ -382,18 +382,50 @@ describe('lean bridge: lean-definition', () => {
     });
   });
 
-  // The kernel replay catches what a build admitted with its check switched off
-  // outside the Lean source. The driver is called past the syntax audit, which
-  // rejects the configuration item this forgery needs.
-  it('replays every built module in Lean\'s kernel', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
-    withCopy(({ root, write, read }) => {
-      write('lakefile.toml', read('lakefile.toml').replace('globs = ["EpistemicProtocols.+"]', 'globs = ["EpistemicProtocols.+"]\nmoreLeanArgs = ["-Ddebug.skipKernelTC=true"]'));
-      write(theoremsRelative, beforeEnd('private theorem mutation_forged : False := by decide +kernel\ntheorem mutation_forged_guarantee (o : Op) : o ≠ o := mutation_forged.elim'));
+  // The standalone driver builds modules by name, so a block whose Theorems
+  // module has no source is reported on the block before the build, and the
+  // other units are still built, audited and replayed.
+  it('reports a block with no Theorems module on the block, and verifies the rest', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    withCopy(({ root, remove }) => {
+      remove(theoremsRelative);
       const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
       const lake = leanContract.resolveLeanTool('lake', 'LAKE', root);
       const registry = require(path.join(root, 'scripts/load-protocols.js'));
       const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
       const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
+      const result = leanContract.check(root, blocks, lake);
+      assert.deepEqual(result.missingTheorems.map((u) => u.relPath), [target]);
+      assert.ok(result.missingTheorems[0].message.includes('state and prove the contract\'s guarantees there'));
+      assert.ok(!result.plan.units.some((u) => u.ns === ns), 'the unit is left out of what is built');
+      assert.equal(result.build.status, 0, 'the other units build');
+      assert.ok(result.audit && result.audit.every((r) => r.problems.length === 0), 'the other units pass the audit');
+      assert.equal(result.replay.status, 0, 'the other units replay');
+    });
+  });
+
+  // The kernel replay catches what a build admitted with its check switched off
+  // outside the Lean source. The driver is called past the syntax audit, which
+  // rejects the configuration item this forgery needs, and past the lakefile
+  // check, which rejects the option that switches the kernel off. The bypass
+  // covers only the forged unit: before it, every source the copy builds passes
+  // the syntax audit and the inventory, and after the forgery the syntax audit
+  // finds problems in the forged Theorems module alone.
+  it('replays every built module in Lean\'s kernel', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    withCopy(({ root, write, read }) => {
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const lake = leanContract.resolveLeanTool('lake', 'LAKE', root);
+      const registry = require(path.join(root, 'scripts/load-protocols.js'));
+      const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
+      const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
+      const audited = () => leanContract.syntaxVerdict(leanContract.syntax(root, blocks, lake));
+      const baseline = audited();
+      assert.equal(baseline.error, null, 'precondition: the syntax audit runs to a verdict');
+      assert.deepEqual(baseline.problems, [], 'precondition: every source the copy builds passes the syntax audit');
+      assert.deepEqual(leanContract.unaccountedLean(root, blocks), [], 'precondition: every Lean file is accounted for');
+      write('lakefile.toml', read('lakefile.toml').replace('globs = ["EpistemicProtocols.+"]', 'globs = ["EpistemicProtocols.+"]\nmoreLeanArgs = ["-Ddebug.skipKernelTC=true"]'));
+      write(theoremsRelative, beforeEnd('private theorem mutation_forged : False := by decide +kernel\ntheorem mutation_forged_guarantee (o : Op) : o ≠ o := mutation_forged.elim'));
+      const forged = audited();
+      assert.ok(forged.problems.length > 0 && forged.problems.every((p) => p.relPath === theoremsRelative), 'the syntax audit finds the forgery, and only in the forged Theorems module');
       // The lakefile check stops this build first; the replay is read here as
       // the layer behind it, so the check that runs before the build is skipped.
       const stopped = leanContract.check(root, blocks, lake, { syntaxAudited: true });
