@@ -185,7 +185,10 @@ def stripLambdas : Expr → Expr
 /-- Unfold `T.m`'s prefix one definition at a time. At every step the body's head is a type a
     value of `T` also has — a constant applied to arguments, or `Function` for a function type —
     and dot notation tries that head's `m` as well, so `head.m` existing at any step is a shadow. A
-    structure, an inductive or any other non-definition ends the walk. -/
+    structure, an inductive or any other non-definition ends the walk. The walk reads each
+    definition's own body by its head constant and looks a prefix up by its unmangled name, so a
+    `private` alias, and a type reached only by unfolding the head's arguments or a `let` in the
+    body (`id (List Nat)`, `Id (List Nat)`, `let T := List Nat; T`), are not read here. -/
 def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
   match n with
   | .str t m =>
@@ -214,9 +217,9 @@ def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
     apart: a declaration of another type can still elaborate at a use the core one fits. Which name
     a reader already knows is not something the environment shows, so every shadow this reads is
     reported and renamed. It reads the spellings `bareNames` gives and the methods `aliasMethod`
-    finds, from declarations and their names; how a name resolves at the place it is used — scope
-    opened inside a declaration's body, a local binder, a local instance, a receiver's type — is
-    not read here. -/
+    finds, from declarations and their names, within the reach `aliasMethod` states; how a name
+    resolves at the place it is used — scope opened inside a declaration's body, a local binder, a
+    local instance, a receiver's type — is not read here. -/
 def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × ConstantInfo)) :
     MetaM (Array String) := do
   let env ← getEnv
