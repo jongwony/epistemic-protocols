@@ -145,6 +145,7 @@ info: 2: `Lean.Parser.Term.declName` takes its value from where it is elaborated
 3: `Lean.Parser.Term.doubleQuotedName` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
 4: `Lean.Parser.Syntax.exact?` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
 5: `Lean.byElab` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+6: `Lean.Parser.Term.debugAssert` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
 -/
 #guard_msgs in
 #eval audit .block "namespace N
@@ -152,6 +153,7 @@ def label : Lean.Name := decl_name%
 def other : Lean.Name := ``label
 def found : True := exact?%
 def built : Nat := by_elab return Lean.mkNatLit 1
+def size (xs : List Nat) : Nat := debug_assert! xs.isEmpty; xs.length + 1
 end N
 "
 

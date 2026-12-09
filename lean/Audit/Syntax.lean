@@ -73,6 +73,7 @@ def modifierKinds : List Name := [
 def contextSwitchKinds : List Name := [
   ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe,
   ``Parser.Term.withDeclName, ``Parser.Term.declName, ``Parser.Term.privateDecl,
+  ``Parser.Term.debugAssert,
   ``Parser.Term.doubleQuotedName, ``Parser.Term.leading_parser, ``Parser.Term.trailing_parser,
   `Lean.includeStr, `Lean.byElab, `Lean.Parser.Syntax.exact?]
 
