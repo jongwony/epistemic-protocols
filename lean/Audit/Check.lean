@@ -182,6 +182,8 @@ def auditShadowing (module : Name) (owner : String) (decls : Array (Name × Cons
     unless ← authored n do continue
     let user := userName n
     for bare in bareNames env user do
+      -- A `protected` declaration is never reached by its last component alone.
+      if bare.getNumParts == 1 && isProtected env n then continue
       let mut candidates : Array Name := #[]
       if env.contains bare && moduleOf env bare != some module then candidates := candidates.push bare
       for a in getAliases env bare (skipProtected := false) do

@@ -32,6 +32,9 @@ def em (p : Prop) : Prop := p
 -- Dotted under a type, reached qualified or by dot notation: not a shadow of `MonadStateOf.set`.
 def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
 
+-- `protected`: never reached by its last component alone, so not a shadow of the core `id`.
+protected def id (n : Nat) : Nat := n
+
 end Bad
 
 -- Declared after the namespace closes: the text names it bare at the root.
