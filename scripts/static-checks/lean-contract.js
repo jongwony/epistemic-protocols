@@ -354,6 +354,64 @@ const UNACCOUNTED_MESSAGE = Object.freeze({
   symlink: 'symbolic link under lean/ — Lake follows it into its build while the syntax audit does not read through it, so nothing is elaborated while it is in the tree; replace it with the file it points to',
 });
 
+// What lakefile.toml may say. A build option — an argument passed to Lean, a
+// plugin, an option beyond `warningAsError` — can change what Lean reads a
+// source as while every source still parses and every proof still replays, so
+// the tables that set how sources build hold only the keys named here. The
+// file is read over the TOML subset it uses (comments, `key = value` with a
+// string, boolean, string array or one-line inline table, `[table]` and
+// `[[array-of-tables]]` headers); a line, table or key outside that is a
+// problem rather than a guess.
+const LAKEFILE_KEYS = Object.freeze({
+  '': ['name', 'defaultTargets', 'testDriver', 'lintDriver'],
+  leanOptions: ['warningAsError'],
+  lean_lib: ['name', 'srcDir', 'globs', 'roots', 'leanOptions'],
+  lean_exe: ['name', 'srcDir', 'root', 'supportInterpreter'],
+});
+const LAKEFILE_LEAN_OPTIONS = Object.freeze(['warningAsError']);
+
+function lakefileProblems(root) {
+  const file = path.join(root, 'lakefile.toml');
+  if (!fs.existsSync(file)) return [{ relPath: 'lakefile.toml', message: 'lakefile.toml is missing' }];
+  const problems = [];
+  const report = (n, message) => problems.push({ relPath: 'lakefile.toml', message: `line ${n}: ${message}` });
+  const value = String.raw`(?:"[^"\\]*"|true|false|\[\s*(?:"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\]|\{[^{}]*\})`;
+  const entry = new RegExp(String.raw`^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(${value})$`);
+  let table = '';
+  fs.readFileSync(file, 'utf8').split('\n').forEach((raw, i) => {
+    const n = i + 1;
+    const line = raw.replace(/\s+#[^"]*$/, '').trim();
+    if (line === '' || line.startsWith('#')) return;
+    const header = /^\[\[?([A-Za-z_][A-Za-z0-9_]*)\]\]?$/.exec(line);
+    if (header) {
+      const double = line.startsWith('[[');
+      table = header[1];
+      if (!Object.hasOwn(LAKEFILE_KEYS, table) || (table === 'leanOptions') === double) {
+        report(n, `\`${line}\` is a table lean-definition does not read — the tables that set how sources build hold only ${Object.keys(LAKEFILE_KEYS).filter(Boolean).map((t) => `\`${t}\``).join(', ')}`);
+        table = null;
+      }
+      return;
+    }
+    const m = entry.exec(line);
+    if (!m) { report(n, `\`${line}\` is not a line lean-definition reads (\`key = value\`, a table header or a comment)`); return; }
+    if (table === null) return;
+    const [, key, val] = m;
+    if (!LAKEFILE_KEYS[table].includes(key)) {
+      const where = table === '' ? 'the package table' : table === 'leanOptions' ? '`[leanOptions]`' : `\`[[${table}]]\``;
+      report(n, `\`${key}\` in ${where} is not a key lean-definition admits — a build option (\`moreLeanArgs\`, \`plugins\`, \`moreServerArgs\`, a Lean option) can change what Lean reads a source as while the syntax audit and the kernel replay still pass`);
+      return;
+    }
+    if (key === 'leanOptions' && table !== 'leanOptions') {
+      const inner = /^\{\s*(.*?)\s*\}$/.exec(val);
+      const keys = inner && inner[1] !== '' ? inner[1].split(',').map((kv) => kv.split('=')[0].trim()) : [];
+      for (const k of keys) {
+        if (!LAKEFILE_LEAN_OPTIONS.includes(k)) report(n, `\`leanOptions.${k}\` is not an option lean-definition admits — only ${LAKEFILE_LEAN_OPTIONS.map((o) => `\`${o}\``).join(', ')}`);
+      }
+    }
+  });
+  return problems;
+}
+
 // A Theorems module imports only the contract it proves guarantees about and
 // the shared sections, GROUND and TOOL GROUNDING; a shared section's Theorems
 // module imports only that section.
@@ -481,10 +539,11 @@ function replayModules(plan) {
 // run is null.
 function check(root, blocks, lake, { syntaxAudited = false, inventoried = false } = {}) {
   const plan = planContracts(root, blocks);
-  const result = { plan, inventory: [], syntax: null, build: null, lint: null, audit: null, replay: null };
+  const result = { plan, inventory: [], lakefile: [], syntax: null, build: null, lint: null, audit: null, replay: null };
   if (!inventoried) {
     result.inventory = unaccountedLean(root, blocks);
-    if (result.inventory.length > 0) return result;
+    result.lakefile = lakefileProblems(root);
+    if (result.inventory.length > 0 || result.lakefile.length > 0) return result;
   }
   if (!syntaxAudited) {
     result.syntax = syntax(root, blocks, lake);
@@ -561,6 +620,7 @@ module.exports = {
   theoremsModulePath,
   toolGroundingSpan,
   unaccountedLean,
+  lakefileProblems,
   utilityEnrollment,
   writeContracts,
 };
@@ -599,8 +659,9 @@ if (require.main === module) {
       process.exit(2);
     }
     const result = check(root, blocks, lake);
-    if (result.inventory.length > 0) {
+    if (result.inventory.length > 0 || result.lakefile.length > 0) {
       for (const { relPath, reason } of result.inventory) console.error(`${relPath}: ${UNACCOUNTED_MESSAGE[reason]}`);
+      for (const { relPath, message } of result.lakefile) console.error(`${relPath}: ${message}`);
       process.exit(1);
     }
     const { verdict } = result.syntax;

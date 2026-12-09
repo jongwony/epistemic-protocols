@@ -39,7 +39,10 @@ root = "Audit.SyntaxMain"
 supportInterpreter = true
 
 # The kernel replay: the named built modules' declarations through Lean's kernel,
-# as `leanchecker` replays them, in one process; prints `REPLAY {json}`.
+# as `leanchecker` replays them, in one process; prints `REPLAY {json}`. It
+# re-checks every proof whatever options built it, and establishes nothing
+# about a meaning a build option gives a source — lean-definition admits only
+# the keys `lakefileProblems` in lean-contract.js names.
 [[lean_exe]]
 name = "kernel-replay"
 srcDir = "lean"

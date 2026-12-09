@@ -276,8 +276,12 @@ function checkLeanDefinition(ctx) {
   // would follow, is read by no audit; nothing is built while one exists.
   const unaccounted = leanContract.unaccountedLean(projectRoot, blocks);
   for (const { relPath, reason } of unaccounted) fail(relPath, leanContract.UNACCOUNTED_MESSAGE[reason]);
+  // A build option in lakefile.toml can change what Lean reads a source as
+  // while every audit still passes; nothing is built while one is there.
+  const lakefile = leanContract.lakefileProblems(projectRoot);
+  for (const { relPath, message } of lakefile) fail(relPath, message);
 
-  if (blocks.length === 0 || unaccounted.length > 0) return;
+  if (blocks.length === 0 || unaccounted.length > 0 || lakefile.length > 0) return;
   const lean = leanContract.resolveLeanTool('lean', 'LEAN', projectRoot);
   const lake = lean && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
   if (!lean || !lake) {

@@ -265,6 +265,23 @@ describe('lean bridge: lean-definition', () => {
     });
   });
 
+  it('admits no build option in lakefile.toml that can change what Lean reads a source as', () => {
+    withCopy(({ read, write, restore, failures }) => {
+      const lakefile = read('lakefile.toml');
+      const lib = 'globs = ["EpistemicProtocols.+"]';
+      assert.ok(lakefile.includes(lib), 'precondition: lakefile.toml declares the EpistemicProtocols lib');
+      for (const [line, needle] of [
+        ['moreLeanArgs = ["-Ddebug.skipKernelTC=true"]', '`moreLeanArgs` in `[[lean_lib]]`'],
+        ['plugins = ["libMeaning"]', '`plugins` in `[[lean_lib]]`'],
+        ['leanOptions = { warningAsError = true, autoImplicit = true }', '`leanOptions.autoImplicit`'],
+      ]) {
+        write('lakefile.toml', lakefile.replace(lib, `${lib}\n${line}`));
+        expectSome(failures(), needle);
+        restore();
+      }
+    });
+  });
+
   it('reads guarantees, judgments, and axioms from elaboration, not from text', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
     withCopy(({ write, restore, failures, verdict }) => {
       write(target, withBlock(`${block}\ntheorem mutation_inline : True := trivial`));
@@ -366,7 +383,11 @@ describe('lean bridge: lean-definition', () => {
       const registry = require(path.join(root, 'scripts/load-protocols.js'));
       const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
       const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
-      const result = leanContract.check(root, blocks, lake, { syntaxAudited: true });
+      // The lakefile check stops this build first; the replay is read here as
+      // the layer behind it, so the check that runs before the build is skipped.
+      const stopped = leanContract.check(root, blocks, lake, { syntaxAudited: true });
+      assert.ok(stopped.lakefile.some((p) => p.message.includes('`moreLeanArgs`')) && stopped.build === null, 'the lakefile check stops the build');
+      const result = leanContract.check(root, blocks, lake, { syntaxAudited: true, inventoried: true });
       assert.equal(result.build.status, 0, 'precondition: the build admits the forgery');
       assert.notEqual(result.replay.status, 0, 'the kernel replay rejects it');
       assert.equal(result.replay.rejected, `EpistemicProtocols.${ns}.Theorems`);
