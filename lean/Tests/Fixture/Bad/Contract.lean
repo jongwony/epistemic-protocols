@@ -21,4 +21,18 @@ def decide (p : Prop) [Decidable p] : Bool := true
 -- Shadows the core `discard` with another type: a different type is reported all the same.
 def discard (n : Nat) : Nat := n
 
+-- Shadows `decide` one namespace deeper: inside `namespace Sub` the text writes it bare.
+namespace Sub
+def decide (p : Prop) [Decidable p] : Bool := false
+end Sub
+
+-- Shadows `Classical.em`, which a block reads under `open Classical in`.
+def em (p : Prop) : Prop := p
+
+-- Dotted under a type, reached qualified or by dot notation: not a shadow of `MonadStateOf.set`.
+def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
+
 end Bad
+
+-- Declared after the namespace closes: the text names it bare at the root.
+def discard (n : Nat) : Nat := n + 1
