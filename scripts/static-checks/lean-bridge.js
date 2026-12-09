@@ -183,11 +183,15 @@ function checkLeanDefinition(ctx) {
     return fs.existsSync(full) ? extract(fs.readFileSync(full, 'utf8')) : null;
   };
   const canonicalGround = canonical(leanContract.CANONICAL_GROUND, leanContract.canonicalGroundText);
-  // With a toolchain, Lean's parser reads each Theorems header (the syntax
-  // audit's `theorems` role and the imports it reports); the text test of the
-  // header runs only where no toolchain is reachable (decision D7).
-  const parserReadsHeaders = Boolean(leanContract.resolveLeanTool('lean', 'LEAN', projectRoot) && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot));
-  const headerPreflight = (rel, text, ns) => (parserReadsHeaders ? [] : leanTheoremsImports(rel, text, ns));
+  // With a toolchain, Lean's parser is the authority for what a Lean source
+  // contains (decision D7): the syntax audit reads each Theorems header and
+  // every command, modifier and term, and the build (warnings as errors) and
+  // the audit's axiom readout see what reaches the environment. The text
+  // preflight — the token scan and the header test — runs only where no
+  // toolchain is reachable.
+  const parserReads = Boolean(leanContract.resolveLeanTool('lean', 'LEAN', projectRoot) && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot));
+  const tokenPreflight = (label, text) => (parserReads ? [] : leanLint(label, text));
+  const headerPreflight = (rel, text, ns) => (parserReads ? [] : leanTheoremsImports(rel, text, ns));
   const canonicalTool = canonical(leanContract.CANONICAL_TOOL_GROUNDING, leanContract.canonicalToolGroundingText);
   // The shared sections: each canonical module and the Theorems module proving its guarantees.
   const SHARED = [
@@ -222,7 +226,7 @@ function checkLeanDefinition(ctx) {
       fail(relPath, 'Definition opens a ```lean fence that never closes');
       continue;
     }
-    const problems = leanLint('Lean Definition block', source);
+    const problems = tokenPreflight('Lean Definition block', source);
     const ns = leanContract.blockNamespace(source);
     const ground = leanContract.groundSpan(source);
     if (!ns) problems.push('Lean Definition block opens no `namespace`');
@@ -254,7 +258,7 @@ function checkLeanDefinition(ctx) {
       const theoremsFull = path.join(projectRoot, theoremsRel);
       if (fs.existsSync(theoremsFull)) {
         const text = fs.readFileSync(theoremsFull, 'utf8');
-        const own = [...leanLint(theoremsRel, text), ...headerPreflight(theoremsRel, text, ns)];
+        const own = [...tokenPreflight(theoremsRel, text), ...headerPreflight(theoremsRel, text, ns)];
         for (const message of own) fail(theoremsRel, message);
         if (own.length > 0) problems.push(`${theoremsRel} does not pass the Lean preflight`);
       } else {
@@ -274,7 +278,7 @@ function checkLeanDefinition(ctx) {
         continue;
       }
       const text = fs.readFileSync(full, 'utf8');
-      const problems = leanLint(rel, text);
+      const problems = tokenPreflight(rel, text);
       if (rel === theorems) problems.push(...headerPreflight(rel, text, ns));
       for (const message of problems) fail(rel, message);
       if (problems.length > 0) failedFiles.add(rel);
@@ -314,14 +318,16 @@ function checkLeanDefinition(ctx) {
     return;
   }
   let unparsedModule = false;
+  const owners = new Map();
   for (const { relPath, of, message, module } of syntaxVerdict.problems) {
     fail(relPath, message);
     failedFiles.add(relPath);
-    if (of) {
-      fail(of, `${relPath} does not pass the syntax audit`);
-      failedFiles.add(of);
-    }
+    if (of) owners.set(`${of}\0${relPath}`, { of, relPath });
     if (module) unparsedModule = true;
+  }
+  for (const { of, relPath } of owners.values()) {
+    fail(of, `${relPath} does not pass the syntax audit`);
+    failedFiles.add(of);
   }
   if (unparsedModule) return;
 

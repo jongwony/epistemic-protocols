@@ -82,8 +82,20 @@ const enrolledLeanFiles = [...leanFiles, ...[...LEAN_CONTRACT_UTILITIES, ...LEAN
 const target = leanFiles[0];
 const elaborated = clean.pass.some((r) => r.check === LEAN && r.file === target);
 
+// An environment in which no Lean toolchain resolves (no $LEAN/$LAKE, no elan
+// on PATH, a home without ~/.elan): the text preflight is what reads the
+// sources there (decision D7).
+const noToolchain = {
+  ...process.env,
+  HOME: mkdtempSync(path.join(tmpdir(), 'no-toolchain-')),
+  PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
+  LEAN: '',
+  LAKE: '',
+};
+
 // One copy of the tree per mutation group; `mutate` rewrites a file relative
-// to the copy and `failures` reruns the verifier there.
+// to the copy and `failures` reruns the verifier there; `bare` reruns it with
+// no toolchain reachable.
 function withCopy(body) {
   const root = copyWorkingTree();
   const originals = new Map();
@@ -106,8 +118,9 @@ function withCopy(body) {
     originals.clear();
   };
   const failures = () => run(root).fail.filter((r) => r.check === LEAN).map((r) => r.message);
+  const bare = () => run(root, { env: noToolchain }).fail.filter((r) => r.check === LEAN).map((r) => r.message);
   try {
-    body({ root, read, write, remove, restore, failures, verdict: () => run(root) });
+    body({ root, read, write, remove, restore, failures, bare, verdict: () => run(root) });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -190,9 +203,10 @@ describe('lean bridge: lean-definition', () => {
   });
 
   it('rejects sorry, forks of GROUND, forbidden escapes, and foreign imports before any build', () => {
-    withCopy(({ write, restore, failures }) => {
+    withCopy(({ write, restore, failures, bare }) => {
       write(target, withBlock(`${block}\ntheorem mutation_open : 1 = 2 := sorry`));
-      expectSome(failures(), '`sorry`');
+      expectSome(bare(), '`sorry`');
+      if (elaborated) assert.ok(failures().length > 0, 'with a toolchain, the syntax audit rejects `sorry`');
       restore();
 
       write(target, skill.replace('── GROUND ──', '── GROUND ──\nA forked primitive.'));
@@ -226,21 +240,37 @@ describe('lean bridge: lean-definition', () => {
         // A comment separates the tokens on either side of it, so it joins nothing into a name.
         ['theorem mutation_joined : 1 = 2 := id/- separated -/sorry', '`sorry`'],
       ];
+      // The text preflight, with no toolchain, names each escape; with one, Lean's
+      // parser, the build and the audit reject it instead (decision D7).
       for (const [text, needle] of escapes) {
         write(theoremsRelative, beforeEnd(text));
-        expectSome(failures(), needle);
+        expectSome(bare(), needle);
+        if (elaborated) assert.ok(failures().length > 0, `with a toolchain, the escape still fails: ${text}`);
         restore();
       }
 
       write(theoremsRelative, theorems.replace(/^(public import [^\n]*)$/m, '$1\nimport Lean'));
       expectSome(failures(), 'imports `Lean`');
+      expectSome(bare(), 'imports `Lean`');
       restore();
 
       // A comment before `module` on its line leaves the header as Lean reads it.
       assert.ok(/^module\n/.test(theorems), 'precondition: the Theorems module opens with `module`');
       write(theoremsRelative, `/- header -/${theorems}`);
-      assert.ok(!failures().some((m) => m.includes('does not open with `module`')), 'a comment before `module` is no missing header');
+      assert.ok(!bare().some((m) => m.includes('does not open with `module`')), 'a comment before `module` is no missing header');
       restore();
+
+      // With a toolchain, a token the scan would flag is no failure where Lean's
+      // parser reads no forbidden construct (decision D7); a real one still fails.
+      if (elaborated) {
+        write(target, withBlock(`${block}\nprivate def syntax? : Bool := true`));
+        const named = failures();
+        assert.ok(!named.some((m) => m.includes('metaprogramming command')), `a name the token scan matches is no failure with a toolchain: ${named.join(' | ')}`);
+        restore();
+        write(target, withBlock(block.replace(/\nend (\w+)\s*$/, '\nmacro_rules | `(mutation) => `(0)\nend $1\n')));
+        expectSome(failures(), 'macro_rules');
+        restore();
+      }
 
       // With a toolchain, Lean's parser reads the header (decision D7): `module`
       // and an import on one line is a header Lean accepts, and nothing fails it.
