@@ -56,7 +56,8 @@ function stripLeanComments(source) {
   let out = '';
   let depth = 0;
   for (let i = 0; i < source.length; i++) {
-    if (source.startsWith('/-', i)) { depth++; i++; continue; }
+    // A comment separates the tokens on either side of it, as it does for Lean.
+    if (source.startsWith('/-', i)) { if (depth === 0) out += ' '; depth++; i++; continue; }
     if (depth > 0 && source.startsWith('-/', i)) { depth--; i++; continue; }
     if (depth > 0) { if (source[i] === '\n') out += '\n'; continue; }
     if (source.startsWith('--', i)) {
