@@ -5,11 +5,9 @@
  *
  *   node scripts/lean-mutants.js <SKILL.md> [--only <declaration>]
  *
- * The sites come from `lake exe mutation-sites` (lean/Audit/Mutants.lean),
- * which reads the block with core Lean's parser: a boolean connective swapped,
- * a negation dropped, a boolean literal flipped, the branches of an `if`
- * swapped, a constructor a `match` arm returns replaced by a sibling arm's.
- * Sites in GROUND and in the TOOL GROUNDING vocabulary are left out — those
+ * The sites come from `lake exe mutation-sites`, which reads the block with
+ * core Lean's parser; which changes it makes is read from
+ * lean/Audit/Mutants.lean, not restated here. Sites in GROUND and in the TOOL GROUNDING vocabulary are left out — those
  * sections are replaced by their canonical modules when the contract is
  * generated. Each mutant is spliced into the block, its contract module is
  * generated and built (a build error: stillborn), then the protocol's
