@@ -185,6 +185,28 @@ def report (ctx : Parser.InputContext) (stx : Syntax) (msg : String) : M Unit :=
 def reportedAt (stx : Syntax) : M Bool :=
   return (← get).reported.contains (stx.getPos?.getD 0)
 
+/-- The scripts whose letters a reader can take for one another's. -/
+inductive Script | latin | greek | cyrillic | other
+  deriving BEq
+
+/-- The script of a letter: ASCII and Latin-1/Latin Extended letters are Latin, the Greek and
+    Greek Extended blocks Greek, the Cyrillic blocks Cyrillic; digits, subscripts, `_`, `'`, `!`,
+    `?` and every other character belong to none of them. -/
+def scriptOf (c : Char) : Script :=
+  let n := c.toNat
+  if c.isAlpha || (0xC0 ≤ n && n ≤ 0x24F && n != 0xD7 && n != 0xF7) then .latin
+  else if (0x370 ≤ n && n ≤ 0x3FF) || (0x1F00 ≤ n && n ≤ 0x1FFF) then .greek
+  else if 0x400 ≤ n && n ≤ 0x52F then .cyrillic
+  else .other
+
+/-- A name component that mixes Latin letters with Greek or Cyrillic ones: `nοt` with a Greek
+    omicron reads as `not` while Lean reads a name of its own. A component in one script — `α`,
+    `c₁` — is not. -/
+def mixesScripts (s : String) : Bool :=
+  match (s.toList.map scriptOf).filter (· != .other) with
+  | [] => false
+  | x :: rest => rest.any (· != x)
+
 /-- Every node under `stx`: a term form `Init` registers is admitted unless it switches the
     elaboration context or quotes syntax; any other node kind must be one `allowedKinds` names. -/
 partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Unit := do
@@ -206,6 +228,9 @@ partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Uni
         report ctx stx s!"`{k}` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it"
       return
     for a in args do walk ctx t a
+  | .ident _ _ val _ =>
+    if val.components.any fun c => match c with | .str _ part => mixesScripts part | _ => false then
+      report ctx stx s!"`{val}` mixes Latin letters with Greek or Cyrillic ones — a letter of one script can look like one of another, so the runtime reader may read a name Lean does not; write each part of the name in one script"
   | _ => pure ()
 
 /-- The namespaces a plain `open` may name: the shared sections every block carries, and

@@ -247,3 +247,23 @@ public import Contract.Aitesis
 namespace Aitesis
 end Aitesis
 " (some `Aitesis)
+
+-- A name that mixes scripts: `nοt` with a Greek omicron reads as `not`, while Lean reads a name of
+-- its own. Subscripts and a one-script Greek binder stay admitted.
+/--
+info: 2: `nοt` mixes Latin letters with Greek or Cyrillic ones — a letter of one script can look like one of another, so the runtime reader may read a name Lean does not; write each part of the name in one script
+3: `nοt` mixes Latin letters with Greek or Cyrillic ones — a letter of one script can look like one of another, so the runtime reader may read a name Lean does not; write each part of the name in one script
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def nοt (b : Bool) : Bool := b
+def flipped (b : Bool) : Bool := nοt b
+end N
+"
+
+/-- info: accepted -/
+#guard_msgs in
+#eval audit .block "namespace N
+def pick {α : Type} (c₁ c₂ : α) (h₀ : Bool) : α := if h₀ then c₁ else c₂
+end N
+"
