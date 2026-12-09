@@ -219,6 +219,8 @@ describe('lean bridge: lean-definition', () => {
         ['private def mutationQuote : Char := \'"\'\nset_option debug.skipKernelTC true in\ntheorem mutation_hidden : True := trivial\nprivate def mutationClose : String := ""', 'a `debug.` option'],
         // A quote after a Unicode identifier character is a prime, so no char literal swallows the string's quote.
         ['private def mutationα\' (s : String) : String := s\nprivate def mutationPrime : String := mutationα\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_primed : True := trivial\nprivate def mutationPrimeClose : String := "x"', 'a `debug.` option'],
+        // A prefix `!` is an operator, not part of an identifier, so the quote after it opens a char literal.
+        ['private def mutationBang : Bool := !\'"\'.isAlpha\nset_option debug.skipKernelTC true in\ntheorem mutation_banged : True := trivial\nprivate def mutationBangClose : String := "x"', 'a `debug.` option'],
         // A comment separates the tokens on either side of it, so it joins nothing into a name.
         ['theorem mutation_joined : 1 = 2 := id/- separated -/sorry', '`sorry`'],
       ];

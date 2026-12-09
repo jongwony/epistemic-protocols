@@ -67,11 +67,17 @@ function stripLeanComments(source) {
       continue;
     }
     // A char literal ('"', '\'', '\n') is one token: its quote opens no string.
-    // After an identifier character (Lean's identifier-rest class, Unicode
-    // letters and subscripts included) the quote is a prime, not a literal.
+    // After an identifier (Lean's identifier-rest class, Unicode letters and
+    // subscripts included) the quote is a prime, not a literal. `!` and `?`
+    // continue an identifier only after an identifier character; a prefix `!`
+    // (`!'"'.isAlpha`) is an operator, and the quote after it opens a literal.
     const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
-    const prev = Array.from(source.slice(Math.max(0, i - 2), i)).pop() || '';
-    if (char && !/[\p{L}\p{N}_'!?.₀-ₜᵢ-ᵪⱼ]/u.test(prev)) {
+    const tail = Array.from(source.slice(Math.max(0, i - 4), i));
+    const prev = tail[tail.length - 1] || '';
+    const before = tail[tail.length - 2] || '';
+    const identRest = /[\p{L}\p{N}_'₀-ₜᵢ-ᵪⱼ]/u;
+    const primed = identRest.test(prev) || prev === '.' || ((prev === '!' || prev === '?') && identRest.test(before));
+    if (char && !primed) {
       out += "' '";
       i += char[0].length - 1;
       continue;
