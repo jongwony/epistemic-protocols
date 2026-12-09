@@ -41,6 +41,8 @@ witnesses: #[Bad.instNonemptyTag]
 problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — a proof is verification, not contract: state and prove it in `Tests.Fixture.Bad.Theorems`
 problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
 problem: `Tests.Fixture.Bad.Contract` declares no `inductive Bad.Op` — each operation the contract grounds is a constructor of `Op`, annotated in `grounding`
+problem: `Bad.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
+problem: `Bad.discard` shadows `Functor.discard` — the text names it `discard`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `axiom Bad._cheat` is declared in `Tests.Fixture.Bad.Theorems` — only the block declares an axiom, and there it is a documented model judgment
 problem: `Bad._unchecked` depends on `Bad._cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
 problem: guarantee `Bad._unchecked` states nothing about the contract — its statement mentions no declaration of `Tests.Fixture.Bad.Contract` or GROUND; a lemma it needs is `private`
@@ -79,6 +81,7 @@ judgments: #[]
 witnesses: #[]
 problem: `Foreign.Op` has no `converge` constructor — a contract's convergence is an operation, grounded as an interaction with the person
 problem: `Foreign.grounding` has type `Foreign.Op → Foreign.Annot × String` — its annotation type is the shared `ToolGrounding.Annot`, so an annotation outside that vocabulary cannot be written
+problem: `Foreign.Annot` shadows `ToolGrounding.Annot` — the text names it `Annot`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 -/
 #guard_msgs in
 #eval report foreign

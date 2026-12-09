@@ -146,6 +146,39 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
         problems := problems.push s!"`{c}` is a `dispatch` operation no contract declaration other than `grounding` names — a hand-off is wired into the transitions or the data that decide it"
   return problems
 
+/-- The namespaces every block opens, so a name there is read unqualified. -/
+def openedNamespaces : List Name := [`Ground, `ToolGrounding]
+
+/-- Shadowing, read from the environment: a declaration the contract authors under its namespace
+    takes the name the text uses unqualified. Where that name already means a core or GROUND
+    declaration — a constant, or an alias such as `decide` — Lean reads the contract's own one
+    while the runtime reader may read the one it knows by that name. A different type does not
+    tell them apart: a declaration of another type can still elaborate at a use the core one fits.
+    Which name a reader already knows is not something the environment shows, so every shadow is
+    reported and renamed. -/
+def auditShadowing (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
+    MetaM (Array String) := do
+  let env ← getEnv
+  let mut problems : Array String := #[]
+  let mut reported : Array Name := #[]
+  for (n, _) in contractDecls do
+    let user := userName n
+    unless u.ns.isPrefixOf user && user != u.ns do continue
+    unless ← authored n do continue
+    let rest := user.replacePrefix u.ns .anonymous
+    -- A shadowing type's constructors and recursors follow from it; its report covers them.
+    if reported.any (·.isPrefixOf rest) then continue
+    let mut candidates : Array Name := #[]
+    if env.contains rest && moduleOf env rest != some u.contract then candidates := candidates.push rest
+    for a in getAliases env rest (skipProtected := false) do
+      candidates := candidates.push a
+    for o in openedNamespaces do
+      if env.contains (o ++ rest) then candidates := candidates.push (o ++ rest)
+    unless candidates.isEmpty do
+      reported := reported.push rest
+      problems := problems.push s!"`{user}` shadows {showNames candidates} — the text names it `{rest}`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it"
+  return problems
+
 def auditTarget (u : Target) : MetaM Report := do
   let env ← getEnv
   let mut r : Report := { ns := u.ns.toString }
@@ -183,6 +216,7 @@ def auditTarget (u : Target) : MetaM Report := do
   r := { r with judgments := judgments.map toString }
   if u.groundsOperations then
     r := { r with problems := r.problems ++ (← auditGrounding u contractDecls) }
+    r := { r with problems := r.problems ++ (← auditShadowing u contractDecls) }
 
   -- The Theorems module: public theorems are the guarantees, private ones helpers; it adds no
   -- axiom and no public definition, and every declaration rests only on allowed axioms and the
