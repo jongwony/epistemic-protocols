@@ -53,43 +53,47 @@ function extractLeanDefinition(content) {
 // Lean source with comments removed, for token-level predicates that must not
 // read doc prose (a doc comment may name `sorry` or `axiom` as words).
 function stripLeanComments(source) {
+  // Whether the scan is inside an identifier, as Lean's tokenizer reads one: it
+  // starts at a letter or `_` (not λ, Π, Σ) and goes on through letters,
+  // digits, subscripts, `_`, `'`, `!` and `?`. Inside one a quote is a prime;
+  // anywhere else it may open a char literal.
+  const identStart = /[\p{L}_]/u;
+  const identRest = /[\p{L}\p{N}_'!?₀-ₜᵢ-ᵪⱼ]/u;
+  let ident = false;
   let out = '';
   let depth = 0;
   for (let i = 0; i < source.length; i++) {
     // A comment separates the tokens on either side of it, as it does for Lean.
-    if (source.startsWith('/-', i)) { if (depth === 0) out += ' '; depth++; i++; continue; }
+    if (source.startsWith('/-', i)) { if (depth === 0) out += ' '; depth++; i++; ident = false; continue; }
     if (depth > 0 && source.startsWith('-/', i)) { depth--; i++; continue; }
     if (depth > 0) { if (source[i] === '\n') out += '\n'; continue; }
     if (source.startsWith('--', i)) {
       const nl = source.indexOf('\n', i);
       if (nl === -1) break;
       i = nl - 1;
+      ident = false;
       continue;
     }
     // A char literal ('"', '\'', '\n') is one token: its quote opens no string.
-    // After an identifier (Lean's identifier-rest class, Unicode letters and
-    // subscripts included) the quote is a prime, not a literal. `!` and `?`
-    // continue an identifier only after an identifier character; a prefix `!`
-    // (`!'"'.isAlpha`) is an operator, and the quote after it opens a literal.
-    const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
-    const tail = Array.from(source.slice(Math.max(0, i - 4), i));
-    const prev = tail[tail.length - 1] || '';
-    const before = tail[tail.length - 2] || '';
-    const identRest = /[\p{L}\p{N}_'₀-ₜᵢ-ᵪⱼ]/u;
-    const primed = identRest.test(prev) || prev === '.' || ((prev === '!' || prev === '?') && identRest.test(before));
-    if (char && !primed) {
-      out += "' '";
-      i += char[0].length - 1;
-      continue;
+    if (source[i] === "'" && !ident) {
+      const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
+      if (char) {
+        out += "' '";
+        i += char[0].length - 1;
+        continue;
+      }
     }
     if (source[i] === '"') {
       let end = i + 1;
       while (end < source.length && source[end] !== '"') end += source[end] === '\\' ? 2 : 1;
       out += '""';
       i = end;
+      ident = false;
       continue;
     }
-    out += source[i];
+    const c = source[i];
+    ident = ident ? identRest.test(c) || c === '.' : identStart.test(c) && !'λΠΣ'.includes(c);
+    out += c;
   }
   return out;
 }

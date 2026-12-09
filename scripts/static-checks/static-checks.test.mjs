@@ -221,6 +221,8 @@ describe('lean bridge: lean-definition', () => {
         ['private def mutationα\' (s : String) : String := s\nprivate def mutationPrime : String := mutationα\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_primed : True := trivial\nprivate def mutationPrimeClose : String := "x"', 'a `debug.` option'],
         // A prefix `!` is an operator, not part of an identifier, so the quote after it opens a char literal.
         ['private def mutationBang : Bool := !\'"\'.isAlpha\nset_option debug.skipKernelTC true in\ntheorem mutation_banged : True := trivial\nprivate def mutationBangClose : String := "x"', 'a `debug.` option'],
+        // `!` and `?` repeat inside an identifier, so a quote after `name!!` is still a prime.
+        ['private def mutationTwice!! (s : String) : String := s\nprivate def mutationTwice : String := mutationTwice!!\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_twice : True := trivial\nprivate def mutationTwiceClose : String := "x"', 'a `debug.` option'],
         // A comment separates the tokens on either side of it, so it joins nothing into a name.
         ['theorem mutation_joined : 1 = 2 := id/- separated -/sorry', '`sorry`'],
       ];
