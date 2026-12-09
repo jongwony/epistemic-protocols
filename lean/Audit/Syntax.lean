@@ -11,9 +11,9 @@ Closed here: a syntax extension, an attribute, a modifier, an option, a term for
 beyond its plain form or of a namespace `openableNamespaces` does not name, a second or a
 multi-component `namespace`, and an `instance` of a class other than `Nonempty`. Every other term
 form `Init` registers is admitted. A name the text writes that means a declaration of the
-module's own is the environment audit's (`Audit.Check`, shadowing). Not read here: a local binder
-named like a declaration the reader knows, and a local instance (`let`, `letI`, `haveI` of a class
-type). A parse error is a problem as well: the parse is the reading this audit vouches for. -/
+module's own is the environment audit's (`Audit.Check`, shadowing). How a name resolves where it
+is used — a local binder, a local instance, a scope opened inside a declaration — is not read
+here. A parse error is a problem as well: the parse is the reading this audit vouches for. -/
 
 open Lean
 

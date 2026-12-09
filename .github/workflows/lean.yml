@@ -2,11 +2,11 @@ name: Lean
 
 # Installs the pinned toolchain, then runs the static checks, where every `fail`
 # blocks; lean-definition runs with a toolchain reachable, so its verdict here
-# is never the warn. Its driver is `check` in scripts/static-checks/lean-contract.js,
-# which reads every audited Lean source with Lean's parser before anything
-# elaborates one. The Lean audit's fixtures (`lake test`) build only after that,
-# since they import a shared module. The node test suites run last, one
-# invocation at a time.
+# is never the warn. What it runs, and in what order, is `checkLeanDefinition`
+# in scripts/static-checks/lean-bridge.js. The Lean audit's fixtures
+# (`lake test`) build only after the static checks pass, since they import a
+# shared module the syntax audit reads first. The node test suites run last,
+# one invocation at a time.
 
 on:
   pull_request:
