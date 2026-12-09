@@ -2,9 +2,11 @@ name: Lean
 
 # Installs the pinned toolchain and runs the Lean audit's fixtures (`lake test`),
 # then the static checks, where every `fail` blocks. lean-definition runs the one
-# driver in lean-contract.js — generate the contract modules from each SKILL.md
-# Lean block, `lake build --wfail`, then the checked-in audit as `lake lint` —
-# with a toolchain reachable, so its verdict here is never the warn. The node
+# driver in lean-contract.js — the syntax audit (`lake exe syntax-audit`) over
+# every Lean source, generate the contract modules from each SKILL.md Lean
+# block, `lake build --wfail`, the checked-in audit as `lake lint`, then
+# `leanchecker` over every built module — with a toolchain reachable, so its
+# verdict here is never the warn. The node
 # test suites run after them, one invocation at a time.
 
 on:
