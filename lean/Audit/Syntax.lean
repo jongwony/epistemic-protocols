@@ -35,9 +35,12 @@ structure Problem where
   message : String
   deriving ToJson, FromJson, Inhabited, BEq
 
+/-- One file's reading: the problems found, and the modules its header imports as Lean's parser
+    reads them, for the caller to hold against the imports the file's role allows. -/
 structure FileReport where
   path : String
   problems : Array Problem := #[]
+  imports : Array String := #[]
   deriving ToJson, FromJson, Inhabited
 
 /-- The commands a contract or its Theorems module is made of. -/
@@ -269,9 +272,17 @@ def auditText (env : Environment) (role : Role) (path text : String) : IO (Array
     out := { out with problems := out.problems.push { line := 0, message := "Lean's parser ended in recovery — the text does not parse as written" } }
   return out.problems.qsort (fun a b => a.line < b.line)
 
+/-- The modules `text`'s header imports, as Lean's parser reads them: every `import` the header
+    holds, whatever line it shares and however its name is quoted. -/
+def importedModules (path text : String) : IO (Array String) := do
+  let (hdr, _, _) ← Parser.parseHeader (Parser.mkInputContext text path)
+  return hdr.raw[2].getArgs.filterMap fun i =>
+    if i.isOfKind ``Parser.Module.import then some i[4].getId.toString else none
+
 /-- Audit the file at `path` in `role`. -/
 def auditFile (env : Environment) (role : Role) (path : String) : IO FileReport := do
-  return { path, problems := ← auditText env role path (← IO.FS.readFile path) }
+  let text ← IO.FS.readFile path
+  return { path, problems := ← auditText env role path text, imports := ← importedModules path text }
 
 /-- Core Lean's environment: the parser tables both readers share. -/
 def initEnv : IO Environment :=

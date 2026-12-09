@@ -149,12 +149,18 @@ const SHARED_IMPORTS = Object.freeze({
   ToolGrounding: ['EpistemicProtocols.ToolGrounding'],
 });
 
-function leanTheoremsImports(label, source, ns) {
-  const allowed = new Set(SHARED_IMPORTS[ns] || [
+function theoremsImportsAllowed(ns) {
+  return new Set(SHARED_IMPORTS[ns] || [
     `Contract.${ns}`,
     'EpistemicProtocols.Ground', 'EpistemicProtocols.Ground.Theorems',
     'EpistemicProtocols.ToolGrounding', 'EpistemicProtocols.ToolGrounding.Theorems',
   ]);
+}
+
+// The text preflight's reading of the imports, which runs with no toolchain;
+// with one, the syntax audit's parsed header is the reading that counts.
+function leanTheoremsImports(label, source, ns) {
+  const allowed = theoremsImportsAllowed(ns);
   const problems = [];
   const code = stripLeanComments(source);
   if (!/^module\s*$/m.test(code.split('\n').find(line => line.trim() !== '') || '')) {
@@ -328,6 +334,21 @@ function checkLeanDefinition(ctx) {
       failedFiles.add(of);
     }
     if (!blocks.some((b) => b.relPath === relPath)) unparsedModule = true;
+  }
+  // The imports each Theorems module's header holds, as Lean's parser read
+  // them: every `import`, whatever line it shares and however its name is
+  // quoted, which the text preflight's line scan does not see.
+  for (const { relPath, of, ns, imports } of parsed.theorems) {
+    const allowed = theoremsImportsAllowed(ns);
+    const outside = imports.filter((m) => !allowed.has(m));
+    if (outside.length === 0) continue;
+    fail(relPath, `${relPath} imports ${outside.map((m) => `\`${m}\``).join(', ')} (read from its header by Lean's parser) — a Theorems module imports only ${[...allowed].join(', ')}`);
+    failedFiles.add(relPath);
+    if (of) {
+      fail(of, `${relPath} imports a module outside what a Theorems module may import`);
+      failedFiles.add(of);
+    }
+    unparsedModule = true;
   }
   if (unparsedModule) return;
 

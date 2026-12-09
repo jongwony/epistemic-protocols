@@ -308,26 +308,28 @@ function syntaxSources(root, blocks, dir) {
     const ns = blockNamespace(block);
     const theorems = ns && theoremsModulePath(ns);
     if (theorems && fs.existsSync(path.join(root, theorems))) {
-      sources.push({ role: 'theorems', file: path.join(root, theorems), relPath: theorems, offset: 0, of: relPath });
+      sources.push({ role: 'theorems', file: path.join(root, theorems), relPath: theorems, offset: 0, of: relPath, ns });
     }
   }
-  for (const [rel, role] of [[CANONICAL_GROUND, 'shared'], [GROUND_THEOREMS, 'theorems'], [CANONICAL_TOOL_GROUNDING, 'shared'], [TOOL_GROUNDING_THEOREMS, 'theorems']]) {
-    if (fs.existsSync(path.join(root, rel))) sources.push({ role, file: path.join(root, rel), relPath: rel, offset: 0 });
+  for (const [rel, role, ns] of [[CANONICAL_GROUND, 'shared', 'Ground'], [GROUND_THEOREMS, 'theorems', 'Ground'], [CANONICAL_TOOL_GROUNDING, 'shared', 'ToolGrounding'], [TOOL_GROUNDING_THEOREMS, 'theorems', 'ToolGrounding']]) {
+    if (fs.existsSync(path.join(root, rel))) sources.push({ role, file: path.join(root, rel), relPath: rel, offset: 0, ns });
   }
   return sources;
 }
 
 // The syntax audit (`lake exe syntax-audit`): Lean's own parser reads each
 // source against core Lean's tables before anything is elaborated. Returns
-// { status, output, problems: [{ relPath, of, message }], error }; `problems`
-// is null when the audit printed no readout, and `error` says why a printed
-// readout did not parse.
+// { status, output, problems: [{ relPath, of, message }], theorems: [{ relPath,
+// of, ns, imports }], error }; `problems` is null when the audit printed no
+// readout, and `error` says why a printed readout did not parse. `theorems`
+// carries the modules each Theorems module's header imports, as Lean's parser
+// read them.
 function syntax(root, blocks, lake) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-syntax-'));
   try {
     const sources = syntaxSources(root, blocks, dir);
     const audit = run(lake, ['exe', 'syntax-audit', ...sources.map((s) => `${s.role}=${s.file}`)], root);
-    const result = { status: audit.status, output: audit.output, problems: null, error: null };
+    const result = { status: audit.status, output: audit.output, problems: null, theorems: [], error: null };
     const line = /^SYNTAX (\[.*\])$/m.exec(audit.output);
     if (!line) return result;
     let reports;
@@ -340,7 +342,7 @@ function syntax(root, blocks, lake) {
     // A readout vouches only for the sources it names: one report per source,
     // in order, each for that source's file.
     const covered = Array.isArray(reports) && reports.length === sources.length
-      && reports.every((report, i) => report && report.path === sources[i].file && Array.isArray(report.problems));
+      && reports.every((report, i) => report && report.path === sources[i].file && Array.isArray(report.problems) && Array.isArray(report.imports));
     if (!covered) {
       result.error = `the readout reports on ${Array.isArray(reports) ? reports.length : 0} file(s), not the ${sources.length} source(s) it was given`;
       return result;
@@ -348,6 +350,7 @@ function syntax(root, blocks, lake) {
     result.problems = [];
     for (const [i, report] of reports.entries()) {
       const source = sources[i];
+      if (source.role === 'theorems') result.theorems.push({ relPath: source.relPath, of: source.of, ns: source.ns, imports: report.imports });
       for (const { line: at, message } of report.problems) {
         result.problems.push({ relPath: source.relPath, of: source.of, message: `line ${at + source.offset}: ${message}` });
       }
