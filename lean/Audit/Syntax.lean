@@ -58,9 +58,13 @@ def modifierKinds : List Name := [
   ``Parser.Command.docComment, ``Parser.Command.private, ``Parser.Command.protected,
   ``Parser.Command.noncomputable, ``Parser.Command.public]
 
-/-- Term forms that switch the elaboration context for the term they wrap. -/
+/-- Term forms whose meaning neither reader takes from the text as written: they switch the
+    elaboration context for the term they wrap (an option, an opened namespace, `unsafe`, the
+    declaration name), name a private declaration by its mangled name, or read their value from a
+    file outside the text. -/
 def contextSwitchKinds : List Name := [
-  ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe]
+  ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe,
+  ``Parser.Term.withDeclName, ``Parser.Term.privateDecl, `Lean.includeStr]
 
 /-- A quotation builds syntax for a metaprogram; a contract has none. -/
 def isQuotationKind (k : Name) : Bool :=
@@ -180,7 +184,7 @@ partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Uni
         return
     if t.terms.contains k then
       if contextSwitchKinds.contains k || isQuotationKind k then
-        report ctx stx s!"`{k}` switches the elaboration context or quotes syntax for a metaprogram — a contract and its proofs are read in one context with nothing switched"
+        report ctx stx s!"`{k}` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched"
         return
     else if !t.allowed.contains k then
       unless ← reportedAt stx do
@@ -208,6 +212,9 @@ def command (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
     return
   if k == ``Parser.Command.declaration then
     declaration ctx stx
+  else if k == ``Parser.Command.section then
+    if written stx[0][3] then
+      report ctx stx[0] "a `meta` section makes every declaration in it `meta`, which is not admitted on a declaration either — only `@[expose]`, `public` and `noncomputable` may open a section"
   else if k == ``Parser.Command.open then
     unless stx[1].isOfKind ``Parser.Command.openSimple do
       report ctx stx[1] "only a plain `open N` is admitted — `renaming`, `hiding`, `only`, `scoped` and `export` forms change what a name means"

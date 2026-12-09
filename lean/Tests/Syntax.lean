@@ -54,7 +54,7 @@ end N
 -- An option switched for one declaration, at the command and at the term.
 /--
 info: 3: `Lean.Parser.Command.set_option` before `in` is not admitted — only `open N in` may wrap a declaration; an option or any other command there changes what is checked or what a name means
-5: `Lean.Parser.Term.set_option` switches the elaboration context or quotes syntax for a metaprogram — a contract and its proofs are read in one context with nothing switched
+5: `Lean.Parser.Term.set_option` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
 -/
 #guard_msgs in
 #eval audit .theorems "module
@@ -63,6 +63,35 @@ set_option debug.skipKernelTC true in
 theorem t : True := trivial
 def f (b : Bool) : Bool := set_option pp.all true in b
 end N
+"
+
+-- A file's contents, the declaration name, and a private name's mangled form are not read from
+-- the text as written.
+/--
+info: 2: `Lean.includeStr` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
+3: `Lean.Parser.Term.withDeclName` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
+4: `Lean.Parser.Term.privateDecl` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def desc : String := include_str \"desc.txt\"
+def n : Nat := with_decl_name% foo 1
+def p : Nat := private_decl% 1
+end N
+"
+
+-- A `meta` section makes its declarations `meta`; `@[expose]`, `public` and `noncomputable` stay.
+/--
+info: 2: a `meta` section makes every declaration in it `meta`, which is not admitted on a declaration either — only `@[expose]`, `public` and `noncomputable` may open a section
+-/
+#guard_msgs in
+#eval audit .theorems "module
+meta section
+def f : Nat := 1
+end
+@[expose] public noncomputable section
+def g : Nat := 1
+end
 "
 
 -- `open` beyond its plain form changes what a name means.
