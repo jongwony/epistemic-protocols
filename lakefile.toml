@@ -21,9 +21,10 @@ name = "EpistemicProtocols"
 srcDir = "lean"
 globs = ["EpistemicProtocols.+"]
 
-# The lean-definition audit, read from the elaborated environment, and the
-# syntax audit and mutation-site finder, read from Lean's parser before any
-# elaboration.
+# The lean-definition audit, read from the elaborated environment; the syntax
+# audit and mutation-site finder, read from Lean's parser before any
+# elaboration; and the kernel replay, read from the built modules after the
+# build.
 [[lean_lib]]
 name = "Audit"
 srcDir = "lean"
