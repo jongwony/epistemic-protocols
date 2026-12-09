@@ -43,12 +43,16 @@ class ToolError extends Error {
   }
 }
 
-// What a build decided: a non-zero exit with an error Lean reported, or none
-// (a timeout or a signal stops the build without one).
+// What a build decided: a non-zero exit with an error Lean reported at a place
+// in a Lean source (Lake prints it `error: <file>.lean:<line>:<col>: …`, Lean
+// itself `<file>.lean:<line>:<col>: error: …`), or none — a timeout, a signal,
+// or Lake's own line about a child it lost (`error: Lean exited with code …`)
+// stops the build without a verdict on the source.
+const SOURCE_ERROR = /(?:^|\s)(?:error: \S+\.lean:\d+:\d+:|\S+\.lean:\d+:\d+: error:)/;
 function built(lake, target, cwd) {
   const r = leanContract.run(lake, ['build', target], cwd);
   if (r.status === 0) return 'clean';
-  return leanContract.diagnostics(r.output).some((line) => /(?:^|\s)error:/.test(line)) ? 'error' : 'undecided';
+  return r.output.split('\n').some((line) => SOURCE_ERROR.test(line)) ? 'error' : 'undecided';
 }
 
 function usage(message) {
