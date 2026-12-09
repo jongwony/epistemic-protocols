@@ -140,11 +140,23 @@ function planContracts(root, blocks) {
   const units = [];
   const skipped = [];
   const toolCanonical = readCanonical(root, CANONICAL_TOOL_GROUNDING, canonicalToolGroundingText);
+  const groundCanonical = readCanonical(root, CANONICAL_GROUND, canonicalGroundText);
   for (const { relPath, block } of blocks) {
     const ns = blockNamespace(block);
     const ground = groundSpan(block);
     if (!ns || !ground || block.indexOf(`namespace ${ns}`) > ground.start) {
       skipped.push({ relPath, reason: 'no namespace, or no GROUND section after it' });
+      continue;
+    }
+    // The generated module replaces the block's GROUND with `open Ground`, so a
+    // copy that differs would be built, audited and replayed as the canonical
+    // primitive rather than as the block states it.
+    if (groundCanonical === null) {
+      skipped.push({ relPath, reason: `${CANONICAL_GROUND} is missing` });
+      continue;
+    }
+    if (ground.text !== groundCanonical) {
+      skipped.push({ relPath, reason: `GROUND section differs from ${CANONICAL_GROUND} — the generated contract would read the canonical primitive, not the block's` });
       continue;
     }
     if (toolCanonical === null) {
@@ -296,13 +308,14 @@ const diagnostics = (output) => output.split('\n').filter((line) => /(?:^|\s)(er
 // extracted (written to a scratch file, read as the runtime reader loads it),
 // the Theorems module of each block that has one, and the canonical shared
 // modules with their Theorems modules. `line` maps a reported line back to the
-// file a reader opens.
-function syntaxSources(root, blocks, dir) {
+// file a reader opens; `textRoot` is the tree holding that file when the audit
+// runs over a copy without it.
+function syntaxSources(root, blocks, dir, textRoot = root) {
   const sources = [];
   for (const [i, { relPath, block }] of blocks.entries()) {
     const file = path.join(dir, `block-${i}.lean`);
     fs.writeFileSync(file, block);
-    const full = path.join(root, relPath);
+    const full = path.join(textRoot, relPath);
     const at = fs.existsSync(full) ? fs.readFileSync(full, 'utf8').indexOf(block) : -1;
     const offset = at === -1 ? 0 : fs.readFileSync(full, 'utf8').slice(0, at).split('\n').length - 1;
     const ns = blockNamespace(block);
@@ -374,6 +387,7 @@ const LAKEFILE_KEYS = Object.freeze({
   lean_exe: ['name', 'srcDir', 'root', 'supportInterpreter'],
 });
 const LAKEFILE_LEAN_OPTIONS = Object.freeze(['warningAsError']);
+const LEAN_TOOLCHAIN = /^leanprover\/lean4:v\d+\.\d+\.\d+(?:-rc\d+)?$/;
 const LAKEFILE_SRC_DIRS = Object.freeze([LEAN_SOURCE_DIR, GENERATED_DIR].map((dir) => dir.split(path.sep).join('/')));
 
 function lakefileProblems(root) {
@@ -382,6 +396,13 @@ function lakefileProblems(root) {
   const problems = [];
   if (fs.existsSync(path.join(root, 'lakefile.lean'))) {
     problems.push({ relPath: 'lakefile.lean', message: 'lakefile.lean sits beside lakefile.toml — Lake builds from lakefile.lean when both exist, so the build options lean-definition reads in lakefile.toml are not the ones Lake uses; remove lakefile.lean' });
+  }
+  // `lean-toolchain` selects the Lean that parses, elaborates and replays every
+  // source: a fork named there reads them with its own parser and kernel.
+  const toolchainFile = path.join(root, 'lean-toolchain');
+  const toolchain = fs.existsSync(toolchainFile) ? fs.readFileSync(toolchainFile, 'utf8').trim() : null;
+  if (toolchain === null || !LEAN_TOOLCHAIN.test(toolchain)) {
+    problems.push({ relPath: 'lean-toolchain', message: `${toolchain === null ? 'lean-toolchain is missing' : `\`${toolchain}\` is not a release of the official Lean repository`} — the toolchain lean-definition runs is \`leanprover/lean4:v<major>.<minor>.<patch>\` (optionally \`-rc<n>\`), so the parser, elaborator and kernel are Lean's own` });
   }
   const report = (n, message) => problems.push({ relPath: 'lakefile.toml', message: `line ${n}: ${message}` });
   const value = String.raw`(?:"[^"\\]*"|true|false|\[\s*(?:"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\]|\{[^{}]*\})`;
@@ -448,10 +469,10 @@ function theoremsImportsAllowed(ns) {
 // readout, and `error` says why a printed readout did not parse. `theorems`
 // carries the modules each Theorems module's header imports, as Lean's parser
 // read them.
-function syntax(root, blocks, lake) {
+function syntax(root, blocks, lake, { textRoot = root } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-syntax-'));
   try {
-    const sources = syntaxSources(root, blocks, dir);
+    const sources = syntaxSources(root, blocks, dir, textRoot);
     // Each source names the namespace its target declares its names in, so the
     // audit holds the file to it.
     const audit = run(lake, ['exe', 'syntax-audit', ...sources.map((s) => `${s.role}${s.ns ? `:${s.ns}` : ''}=${s.file}`)], root);

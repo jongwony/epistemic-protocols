@@ -292,6 +292,27 @@ describe('lean bridge: lean-definition', () => {
       write('lakefile.lean', 'import Lake\nopen Lake DSL\npackage «epistemic-protocols»\n');
       expectSome(failures(), 'lakefile.lean sits beside lakefile.toml');
       restore();
+      // lean-toolchain selects the parser, elaborator and kernel every stage runs.
+      write('lean-toolchain', read('lean-toolchain').replace(/^leanprover\//, 'someone/'));
+      expectSome(failures(), 'is not a release of the official Lean repository');
+      restore();
+    });
+  });
+
+  // The generator replaces a block's GROUND with the canonical module, so the
+  // standalone driver's plan leaves out a block whose copy differs, as the
+  // static check fails it.
+  it('plans no contract from a block whose GROUND differs from the canonical text', () => {
+    withCopy(({ root, write }) => {
+      const grounded = block.indexOf('def fuse');
+      assert.ok(grounded !== -1, 'precondition: the block carries GROUND\'s `fuse`');
+      const changed = block.replace(/(def fuse[^\n]*:=)[^\n]*/, '$1 c');
+      assert.notEqual(changed, block, 'precondition: `fuse` was changed');
+      write(target, withBlock(changed));
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const plan = leanContract.planContracts(root, [{ relPath: target, block: changed }]);
+      assert.deepEqual(plan.units, []);
+      assert.ok(plan.skipped.some((u) => u.relPath === target && u.reason.includes('GROUND section differs')), JSON.stringify(plan.skipped));
     });
   });
 
