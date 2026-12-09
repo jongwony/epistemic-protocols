@@ -210,7 +210,9 @@ def stripLambdas : Expr → Expr
 /-- Unfold `T.m`'s prefix one definition at a time. At every step the body's head is a type a
     value of `T` also has — a constant applied to arguments, or `Function` for a function type —
     and dot notation tries that head's `m` as well, so `head.m` existing at any step is a shadow. A
-    structure, an inductive or any other non-definition ends the walk. The prefix is looked up as
+    structure, an inductive or any other non-definition ends the walk, and so does a definition
+    whose type, under its parameters, is not a sort: no value has a function such as `next` as its
+    type, so dot notation never reaches `next.m` through it. The prefix is looked up as
     the block declares it (`resolvePrefix`), so a method on the block's copy of a GROUND alias is
     read like one on an alias the block declares itself. The walk reads each definition's own body
     by its head constant and looks a prefix up by its unmangled name, so a `private` alias, and a
@@ -221,10 +223,14 @@ def aliasMethod (env : Environment) (ns n : Name) (fuel : Nat := 8) : AliasRead 
   | .str t m =>
     let t := (resolvePrefix env ns t).getD t
     let rec go (t : Name) : Nat → AliasRead
-      | 0 => if env.find? t matches some (.defnInfo _) then .unknown else .none
+      | 0 =>
+        match env.find? t with
+        | some (.defnInfo d) => if d.type.getForallBody.isSort then .unknown else .none
+        | _ => .none
       | fuel + 1 =>
         match env.find? t with
         | some (.defnInfo d) =>
+          if !d.type.getForallBody.isSort then .none else
           let body := stripLambdas d.value
           let head? := if body.isForall then some `Function else body.getAppFn.constName?
           match head? with

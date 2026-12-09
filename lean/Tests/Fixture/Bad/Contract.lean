@@ -50,6 +50,11 @@ def Function.comp (f : Function) : Function := f
 abbrev Ctx := List Nat
 def Ctx.length (_ : Ctx) : Nat := 42
 
+-- A declaration dotted under a function is no method on an alias: no value has `next` as its type,
+-- so dot notation never reaches `next.inj`, and the rule reports nothing for it.
+def next (n : Nat) : Nat := Nat.succ n
+def next.inj (n : Nat) : Nat := n
+
 -- A method on an alias of a function type: dot notation `p.comp` reads it, not `Function.comp`.
 abbrev Pred := Nat → Prop
 def Pred.comp (p : Pred) (_f : Nat → Nat) : Pred := p
