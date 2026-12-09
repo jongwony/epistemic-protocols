@@ -108,9 +108,10 @@ function stripLeanComments(source) {
 // sections — GROUND and the vocabulary opening TOOL GROUNDING — against their
 // canonical files, the repository inventory under `lean/`, and a token
 // preflight over the Lean sources that a cheap scan catches before any build.
-// With a toolchain, Lean's parser reads every source before anything is
-// elaborated (`lake exe syntax-audit`, `lean/Audit/Syntax.lean`), and after the
-// build Lean's kernel replays every built module (`lake exe kernel-replay`).
+// With a toolchain, Lean's parser reads each block and the Theorems and shared
+// modules before anything is elaborated (`lake exe syntax-audit`,
+// `lean/Audit/Syntax.lean`), and after the build Lean's kernel replays those
+// modules (`lake exe kernel-replay`).
 
 
 // Commands and options that can close a goal, add an assumption, or skip the

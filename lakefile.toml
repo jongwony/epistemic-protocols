@@ -37,7 +37,7 @@ srcDir = "lean"
 root = "Audit.SyntaxMain"
 supportInterpreter = true
 
-# The kernel replay: every built module's declarations through Lean's kernel,
+# The kernel replay: the named built modules' declarations through Lean's kernel,
 # as `leanchecker` replays them, in one process; prints `REPLAY {json}`.
 [[lean_exe]]
 name = "kernel-replay"

@@ -370,7 +370,7 @@ function replayModules(plan) {
 
 // The driver: run the syntax audit (unless the caller already has), generate
 // the contracts, build the package with warnings as errors, run the audit, and
-// have Lean's kernel replay every built module (`lake exe kernel-replay`, as
+// have Lean's kernel replay the modules `replayModules` names (`lake exe kernel-replay`, as
 // `leanchecker` replays them but in one process, importing core Lean once),
 // which checks each declaration again whatever options the build ran under. Returns what
 // each stage produced; the caller judges it. `audit` is the list of per-unit
