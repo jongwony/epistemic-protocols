@@ -160,20 +160,6 @@ function leanTheoremsImports(label, source, ns) {
   return problems;
 }
 
-function leanFilesUnder(dir, rel = '') {
-  const files = [];
-  if (!fs.existsSync(dir)) return files;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const relPath = path.join(rel, entry.name);
-    if (entry.isDirectory()) {
-      if (relPath === '.contract') continue;
-      files.push(...leanFilesUnder(path.join(dir, entry.name), relPath));
-    } else if (entry.name.endsWith('.lean')) {
-      files.push(path.join('lean', relPath));
-    }
-  }
-  return files;
-}
 
 function checkLeanDefinition(ctx) {
   const { projectRoot, results, protocolInputs, records, LEAN_CONTRACT_UTILITIES, LEAN_CONTRACT_CONTRIBUTOR_SKILLS, CANONICAL_PROTOCOL_SET } = ctx;
@@ -193,7 +179,6 @@ function checkLeanDefinition(ctx) {
   const blocks = [];
   const failedFiles = new Set();
   const namespaces = new Map();
-  const expectedLean = new Set(SHARED.flatMap(({ module, theorems }) => [module, theorems]));
 
   // Enrollment: every canonical protocol, every utility listed in
   // LEAN_CONTRACT_UTILITIES, and every contributor skill listed in
@@ -248,7 +233,6 @@ function checkLeanDefinition(ctx) {
     if (ns) {
       namespaces.set(ns, relPath);
       theoremsRel = leanContract.theoremsModulePath(ns);
-      expectedLean.add(theoremsRel);
       const theoremsFull = path.join(projectRoot, theoremsRel);
       if (fs.existsSync(theoremsFull)) {
         const text = fs.readFileSync(theoremsFull, 'utf8');
@@ -279,20 +263,12 @@ function checkLeanDefinition(ctx) {
     }
   }
 
-  // A Lean file the package does not account for proves nothing the runtime
-  // surface carries, and the syntax audit does not read it, while the build's
-  // glob may still elaborate it — so nothing is built while one exists. The
-  // audit and its fixtures are tooling, not contract.
-  const tooling = (rel) => leanContract.LEAN_TOOLING_DIRS.some((dir) => rel.startsWith(dir + path.sep));
-  let unaccounted = false;
-  for (const rel of leanFilesUnder(path.join(projectRoot, 'lean'))) {
-    if (!expectedLean.has(rel) && !tooling(rel)) {
-      fail(rel, 'Lean file is neither a canonical shared section (GROUND, TOOL GROUNDING) or its Theorems module, a Theorems module of an enrolled Lean block, nor the audit tooling under lean/Audit or lean/Tests — nothing is elaborated while it is in the tree');
-      unaccounted = true;
-    }
-  }
+  // A Lean source the package does not account for, or a symbolic link Lake
+  // would follow, is read by no audit; nothing is built while one exists.
+  const unaccounted = leanContract.unaccountedLean(projectRoot, blocks);
+  for (const { relPath, reason } of unaccounted) fail(relPath, leanContract.UNACCOUNTED_MESSAGE[reason]);
 
-  if (blocks.length === 0 || unaccounted) return;
+  if (blocks.length === 0 || unaccounted.length > 0) return;
   const lean = leanContract.resolveLeanTool('lean', 'LEAN', projectRoot);
   const lake = lean && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot);
   if (!lean || !lake) {
@@ -348,7 +324,7 @@ function checkLeanDefinition(ctx) {
   // The package, through the one driver: generated contracts, GROUND, and every
   // Theorems module built with warnings as errors, then the Lean audit.
   const ready = blocks.filter(b => !failedFiles.has(b.relPath));
-  const result = leanContract.check(projectRoot, ready, lake, { syntaxAudited: true });
+  const result = leanContract.check(projectRoot, ready, lake, { syntaxAudited: true, inventoried: true });
   const shared = new Set(SHARED.map(({ ns }) => ns));
   const units = [...SHARED.map(({ ns, module }) => ({ relPath: module, ns })), ...result.plan.units];
   if (result.build.status !== 0 || result.build.diagnostics.length > 0) {

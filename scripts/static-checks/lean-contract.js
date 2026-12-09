@@ -317,6 +317,43 @@ function syntaxSources(root, blocks, dir) {
   return sources;
 }
 
+// The Lean sources under lean/ the package does not account for: a file that
+// is neither a shared section or its Theorems module, a Theorems module of a
+// block in `blocks`, nor the tooling under lean/Audit or lean/Tests; and any
+// symbolic link, which Lake's glob follows where this walk would not read
+// through it. The syntax audit reads none of these, so nothing is built while
+// one exists. Returns [{ relPath, reason }].
+function unaccountedLean(root, blocks) {
+  const expected = new Set([CANONICAL_GROUND, GROUND_THEOREMS, CANONICAL_TOOL_GROUNDING, TOOL_GROUNDING_THEOREMS]);
+  for (const { block } of blocks) {
+    const ns = blockNamespace(block);
+    if (ns) expected.add(theoremsModulePath(ns));
+  }
+  const tooling = (rel) => LEAN_TOOLING_DIRS.some((dir) => rel.startsWith(dir + path.sep));
+  const found = [];
+  const walk = (dir, rel) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const relPath = path.join(rel, entry.name);
+      if (relPath === GENERATED_DIR) continue;
+      if (entry.isSymbolicLink()) {
+        found.push({ relPath, reason: 'symlink' });
+      } else if (entry.isDirectory()) {
+        walk(path.join(dir, entry.name), relPath);
+      } else if (entry.name.endsWith('.lean') && !expected.has(relPath) && !tooling(relPath)) {
+        found.push({ relPath, reason: 'unaccounted' });
+      }
+    }
+  };
+  walk(path.join(root, 'lean'), 'lean');
+  return found;
+}
+
+const UNACCOUNTED_MESSAGE = Object.freeze({
+  unaccounted: 'Lean file is neither a canonical shared section (GROUND, TOOL GROUNDING) or its Theorems module, a Theorems module of an enrolled Lean block, nor the audit tooling under lean/Audit or lean/Tests — nothing is elaborated while it is in the tree',
+  symlink: 'symbolic link under lean/ — Lake follows it into its build while the syntax audit does not read through it, so nothing is elaborated while it is in the tree; replace it with the file it points to',
+});
+
 // A Theorems module imports only the contract it proves guarantees about and
 // the shared sections, GROUND and TOOL GROUNDING; a shared section's Theorems
 // module imports only that section.
@@ -440,16 +477,24 @@ function replayModules(plan) {
 // reports, or null when the audit did not run or printed no readout;
 // `auditError` says why a printed readout did not parse. A stage that did not
 // run is null.
-function check(root, blocks, lake, { syntaxAudited = false } = {}) {
+function check(root, blocks, lake, { syntaxAudited = false, inventoried = false } = {}) {
   const plan = planContracts(root, blocks);
-  const result = { plan, syntax: null, build: null, lint: null, audit: null, replay: null };
+  const result = { plan, inventory: [], syntax: null, build: null, lint: null, audit: null, replay: null };
+  if (!inventoried) {
+    result.inventory = unaccountedLean(root, blocks);
+    if (result.inventory.length > 0) return result;
+  }
   if (!syntaxAudited) {
     result.syntax = syntax(root, blocks, lake);
     result.syntax.verdict = syntaxVerdict(result.syntax);
     if (result.syntax.verdict.error || result.syntax.verdict.problems.length > 0) return result;
   }
   writeContracts(root, plan);
-  const build = run(lake, ['build', '--wfail'], root);
+  // Only the modules the syntax audit read and the replay will read are built,
+  // by name: the default target's glob would also build whatever else sits
+  // under lean/EpistemicProtocols.
+  const modules = replayModules(plan);
+  const build = run(lake, ['build', '--wfail', ...modules], root);
   result.build = { status: build.status, diagnostics: diagnostics(build.output), output: build.output };
   if (build.status !== 0) return result;
   const lint = run(lake, ['lint', '--', ...plan.units.map((u) => u.ns)], root);
@@ -462,7 +507,6 @@ function check(root, blocks, lake, { syntaxAudited = false } = {}) {
       result.auditError = e.message;
     }
   }
-  const modules = replayModules(plan);
   const replay = run(lake, ['exe', 'kernel-replay', ...modules], root);
   let verdict = null;
   const replayLine = /^REPLAY (\{.*\})$/m.exec(replay.output);
@@ -492,6 +536,7 @@ module.exports = {
   GROUND_THEOREMS,
   LEAN_TOOLING_DIRS,
   TOOL_GROUNDING_THEOREMS,
+  UNACCOUNTED_MESSAGE,
   blockNamespace,
   canonicalGroundText,
   canonicalToolGroundingText,
@@ -513,6 +558,7 @@ module.exports = {
   theoremsImportsAllowed,
   theoremsModulePath,
   toolGroundingSpan,
+  unaccountedLean,
   utilityEnrollment,
   writeContracts,
 };
@@ -551,6 +597,10 @@ if (require.main === module) {
       process.exit(2);
     }
     const result = check(root, blocks, lake);
+    if (result.inventory.length > 0) {
+      for (const { relPath, reason } of result.inventory) console.error(`${relPath}: ${UNACCOUNTED_MESSAGE[reason]}`);
+      process.exit(1);
+    }
     const { verdict } = result.syntax;
     if (verdict.error || verdict.problems.length > 0) {
       if (verdict.error) console.error(verdict.error);
