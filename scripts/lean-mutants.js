@@ -12,16 +12,19 @@
  * Sites in GROUND and in the TOOL GROUNDING vocabulary are left out — those
  * sections are replaced by their canonical modules when the contract is
  * generated. Each mutant is spliced into the block, its contract module is
- * generated and built (a build failure: stillborn), then the protocol's
- * Theorems module is built against it (a failure: killed; a clean build:
- * survived). Warnings do not count, so a lint is not a kill.
+ * generated and built (a build error: stillborn), then the protocol's
+ * Theorems module is built against it (a build error: killed; a clean build:
+ * survived). Warnings do not count, so a lint is not a kill. A build that
+ * stops without an error Lean reported — a timeout, a signal — decides
+ * nothing: that mutant is inconclusive.
  *
  * Everything is built in a temporary copy of the Lake package; the live
  * SKILL.md, `lean/.contract/` and `.lake/` are read and never written.
  *
  * A survivor is not a defect by itself: a block deliberately states no theorem
  * for what a reader takes from the definitions. The readout is review material
- * and exits 0 whenever it ran; it exits non-zero only on a usage or tool error.
+ * and exits 0 whenever every mutant was decided; it exits non-zero on a usage
+ * or tool error, or when a mutant is inconclusive.
  */
 
 const fs = require('fs');
@@ -30,6 +33,23 @@ const path = require('path');
 const leanContract = require('./static-checks/lean-contract');
 
 const ROOT = path.resolve(__dirname, '..');
+
+// A failure that ends the run once the temporary copy exists: thrown, so the
+// copy is removed on the way out.
+class ToolError extends Error {
+  constructor(message, code = 1) {
+    super(message);
+    this.code = code;
+  }
+}
+
+// What a build decided: a non-zero exit with an error Lean reported, or none
+// (a timeout or a signal stops the build without one).
+function built(lake, target, cwd) {
+  const r = leanContract.run(lake, ['build', target], cwd);
+  if (r.status === 0) return 'clean';
+  return leanContract.diagnostics(r.output).some((line) => /(?:^|\s)error:/.test(line)) ? 'error' : 'undecided';
+}
 
 function usage(message) {
   if (message) console.error(message);
@@ -102,15 +122,14 @@ function main() {
     copyPackage(tmp);
     const blocks = allBlocks();
     const plan = leanContract.planContracts(tmp, blocks);
-    if (!plan.units.some((u) => u.relPath === relPath)) usage(`${relPath} is not an enrolled Lean block`);
+    if (!plan.units.some((u) => u.relPath === relPath)) throw new ToolError(`${relPath} is not an enrolled Lean block`, 2);
     leanContract.writeContracts(tmp, plan);
 
     const theorems = `EpistemicProtocols.${ns}.Theorems`;
     const contract = `Contract.${ns}`;
     const baseline = leanContract.run(lake, ['build', theorems], tmp);
     if (baseline.status !== 0) {
-      console.error(`The unmutated contract does not build in the copy:\n${leanContract.diagnostics(baseline.output).slice(0, 5).join('\n') || baseline.output.slice(-2000)}`);
-      process.exit(1);
+      throw new ToolError(`The unmutated contract does not build in the copy:\n${leanContract.diagnostics(baseline.output).slice(0, 5).join('\n') || baseline.output.slice(-2000)}`);
     }
 
     const blockFile = path.join(tmp, 'Block.lean');
@@ -118,8 +137,7 @@ function main() {
     const found = leanContract.run(lake, ['exe', 'mutation-sites', blockFile], tmp);
     const line = /^SITES (\[.*\])$/m.exec(found.output);
     if (found.status !== 0 || !line) {
-      console.error(`mutation-sites failed: ${found.output.slice(-2000)}`);
-      process.exit(1);
+      throw new ToolError(`mutation-sites failed: ${found.output.slice(-2000)}`);
     }
     const groundEnd = bytes(block, ground.end);
     const tool = leanContract.toolGroundingSpan(block, canonicalTool);
@@ -136,9 +154,10 @@ function main() {
         continue;
       }
       fs.writeFileSync(path.join(tmp, mutant.files[0].path), mutant.files[0].text);
-      let outcome;
-      if (leanContract.run(lake, ['build', contract], tmp).status !== 0) outcome = 'stillborn';
-      else outcome = leanContract.run(lake, ['build', theorems], tmp).status !== 0 ? 'killed' : 'survived';
+      const contractBuild = built(lake, contract, tmp);
+      const outcome = contractBuild === 'error' ? 'stillborn'
+        : contractBuild === 'undecided' ? 'inconclusive'
+        : { clean: 'survived', error: 'killed', undecided: 'inconclusive' }[built(lake, theorems, tmp)];
       results.push({ ...site, line: firstLine + site.line - 1, outcome });
       process.stderr.write(`${outcome.padEnd(9)} ${site.decl}:${firstLine + site.line - 1} ${site.label}\n`);
     }
@@ -146,7 +165,7 @@ function main() {
     const count = (o) => results.filter((r) => r.outcome === o).length;
     const show = (s) => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
     console.log(`Mutation readout — ${relPath} (namespace ${ns}${args.only ? `, only ${args.only}` : ''})`);
-    console.log(`${results.length} mutant(s): ${count('killed')} killed by ${theorems}, ${count('survived')} survived, ${count('stillborn')} stillborn (the contract itself does not build)`);
+    console.log(`${results.length} mutant(s): ${count('killed')} killed by ${theorems}, ${count('survived')} survived, ${count('stillborn')} stillborn (the contract itself does not build), ${count('inconclusive')} inconclusive (a build stopped without an error)`);
     const decls = [...new Set(results.map((r) => r.decl))];
     for (const decl of decls) {
       const own = results.filter((r) => r.decl === decl);
@@ -155,9 +174,19 @@ function main() {
       for (const r of survived) console.log(`  survived  line ${r.line}  ${r.label}: ${show(r.original)} → ${show(r.replacement)}`);
     }
     console.log(`\n${Math.round((Date.now() - started) / 1000)}s`);
+    if (count('inconclusive') > 0) {
+      const undecided = results.filter((r) => r.outcome === 'inconclusive').map((r) => `${r.decl}:${r.line} ${r.label}`);
+      throw new ToolError(`${undecided.length} mutant(s) inconclusive — a build stopped without an error Lean reported, so the readout does not say whether a guarantee notices them: ${undecided.join(', ')}`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
-main();
+try {
+  main();
+} catch (e) {
+  if (!(e instanceof ToolError)) throw e;
+  console.error(e.message);
+  process.exitCode = e.code;
+}
