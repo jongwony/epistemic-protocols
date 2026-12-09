@@ -19,18 +19,18 @@ structure Target where
   imports : Array Import
   constants : Array (Name × ConstantInfo)
 
-/-- Read `module`'s `.olean` parts, as `leanchecker` does, keeping the last ("most private") part,
-    which carries every declaration the module adds. -/
+/-- Read `module`'s `.olean` parts, keeping the last ("most private") part, which carries every
+    declaration the module adds. Every target is a module-system module, whose public and server
+    parts state a theorem without its proof, so all three parts are required: replaying a module
+    without its private part would vouch for proofs the kernel never saw. -/
 unsafe def readTarget (module : Name) : IO Target := do
   let mFile ← findOLean module
-  unless ← mFile.pathExists do
-    throw <| IO.userError s!"object file '{mFile}' of module {module} does not exist"
-  let mut fnames := #[mFile]
   let sFile := OLeanLevel.server.adjustFileName mFile
-  if ← sFile.pathExists then
-    fnames := fnames.push sFile
-    let pFile := OLeanLevel.private.adjustFileName mFile
-    if ← pFile.pathExists then fnames := fnames.push pFile
+  let pFile := OLeanLevel.private.adjustFileName mFile
+  let fnames := #[mFile, sFile, pFile]
+  for f in fnames do
+    unless ← f.pathExists do
+      throw <| IO.userError s!"object file '{f}' of module {module} does not exist — the replay needs the module's public, server and private parts"
   let parts ← readModuleDataParts fnames
   let some (first, _) := parts[0]? | throw <| IO.userError s!"failed to read module data of {module}"
   let some (last, _) := parts.back? | throw <| IO.userError s!"failed to read module data of {module}"
@@ -53,10 +53,18 @@ def failedDeclaration (msg : String) : Option Name :=
   | _ :: rest :: _ => (rest.splitOn "'").head?.map String.toName
   | _ => none
 
-/-- Two copies of one name state the same declaration: the same universe parameters, type and
-    value, so one replay vouches for both. -/
-def sameDeclaration (a b : ConstantInfo) : Bool :=
-  a.levelParams == b.levelParams && a.type == b.type && a.value? == b.value?
+/-- Two copies of one name state the same declaration — the same kind, and every field of it
+    equal, a theorem's proof and an opaque's value included — so one replay vouches for both. A
+    kind whose fields this cannot compare (an inductive type, a quotient) is never taken as the
+    same, and its duplicate fails the verdict. -/
+def sameDeclaration : ConstantInfo → ConstantInfo → Bool
+  | .axiomInfo a,  .axiomInfo b  => a == b
+  | .defnInfo a,   .defnInfo b   => a == b
+  | .thmInfo a,    .thmInfo b    => a == b
+  | .opaqueInfo a, .opaqueInfo b => a == b
+  | .ctorInfo a,   .ctorInfo b   => a == b
+  | .recInfo a,    .recInfo b    => a == b
+  | _, _ => false
 
 /-- Replay every target's declarations in one kernel pass over the imports no target provides.
     Targets that never import one another can each carry a declaration under one name (an
