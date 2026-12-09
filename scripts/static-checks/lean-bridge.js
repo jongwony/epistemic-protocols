@@ -164,7 +164,7 @@ function leanTheoremsImports(label, source, ns) {
   const allowed = leanContract.theoremsImportsAllowed(ns);
   const problems = [];
   const code = stripLeanComments(source);
-  if (!/^module\s*$/m.test(code.split('\n').find(line => line.trim() !== '') || '')) {
+  if ((code.split('\n').find(line => line.trim() !== '') || '').trim() !== 'module') {
     problems.push(`${label} does not open with \`module\` — its proofs stay private only under the module system`);
   }
   for (const m of code.matchAll(/^\s*(?:public\s+|meta\s+)*import\s+(?:all\s+)?([\w.]+)/gm)) {

@@ -235,6 +235,12 @@ describe('lean bridge: lean-definition', () => {
       write(theoremsRelative, theorems.replace(/^(public import [^\n]*)$/m, '$1\nimport Lean'));
       expectSome(failures(), 'imports `Lean`');
       restore();
+
+      // A comment before `module` on its line leaves the header as Lean reads it.
+      assert.ok(/^module\n/.test(theorems), 'precondition: the Theorems module opens with `module`');
+      write(theoremsRelative, `/- header -/${theorems}`);
+      assert.ok(!failures().some((m) => m.includes('does not open with `module`')), 'a comment before `module` is no missing header');
+      restore();
     });
   });
 
