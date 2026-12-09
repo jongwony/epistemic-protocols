@@ -279,6 +279,17 @@ describe('lean bridge: lean-definition', () => {
         expectSome(failures(), needle);
         restore();
       }
+      // Lake resolves a target's modules under its srcDir, and builds from a
+      // root lakefile.lean over lakefile.toml; either would build sources
+      // the audits did not read.
+      const src = 'srcDir = "lean"\nglobs = ["EpistemicProtocols.+"]';
+      assert.ok(lakefile.includes(src), 'precondition: the EpistemicProtocols lib reads srcDir "lean"');
+      write('lakefile.toml', lakefile.replace(src, 'srcDir = "elsewhere"\nglobs = ["EpistemicProtocols.+"]'));
+      expectSome(failures(), '`srcDir = "elsewhere"` is not a source tree lean-definition reads');
+      restore();
+      write('lakefile.lean', 'import Lake\nopen Lake DSL\npackage «epistemic-protocols»\n');
+      expectSome(failures(), 'lakefile.lean sits beside lakefile.toml');
+      restore();
     });
   });
 

@@ -32,7 +32,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const GENERATED_DIR = path.join('lean', '.contract');
+const LEAN_SOURCE_DIR = 'lean';
+const GENERATED_DIR = path.join(LEAN_SOURCE_DIR, '.contract');
 const CANONICAL_GROUND = path.join('lean', 'EpistemicProtocols', 'Ground.lean');
 const GROUND_THEOREMS = path.join('lean', 'EpistemicProtocols', 'Ground', 'Theorems.lean');
 const CANONICAL_TOOL_GROUNDING = path.join('lean', 'EpistemicProtocols', 'ToolGrounding.lean');
@@ -345,7 +346,7 @@ function unaccountedLean(root, blocks) {
       }
     }
   };
-  walk(path.join(root, 'lean'), 'lean');
+  walk(path.join(root, LEAN_SOURCE_DIR), LEAN_SOURCE_DIR);
   return found;
 }
 
@@ -361,7 +362,11 @@ const UNACCOUNTED_MESSAGE = Object.freeze({
 // file is read over the TOML subset it uses (comments, `key = value` with a
 // string, boolean, string array or one-line inline table, `[table]` and
 // `[[array-of-tables]]` headers); a line, table or key outside that is a
-// problem rather than a guess.
+// problem rather than a guess. Lake builds from `lakefile.lean` when it sits
+// beside `lakefile.toml`, so a root `lakefile.lean` is a configuration this
+// check does not read. A target's `srcDir` is the tree Lake resolves its
+// modules in, and the audits read the sources under `lean/` and the contracts
+// generated into GENERATED_DIR, so `srcDir` takes only those two values.
 const LAKEFILE_KEYS = Object.freeze({
   '': ['name', 'defaultTargets', 'testDriver', 'lintDriver'],
   leanOptions: ['warningAsError'],
@@ -369,11 +374,15 @@ const LAKEFILE_KEYS = Object.freeze({
   lean_exe: ['name', 'srcDir', 'root', 'supportInterpreter'],
 });
 const LAKEFILE_LEAN_OPTIONS = Object.freeze(['warningAsError']);
+const LAKEFILE_SRC_DIRS = Object.freeze([LEAN_SOURCE_DIR, GENERATED_DIR].map((dir) => dir.split(path.sep).join('/')));
 
 function lakefileProblems(root) {
   const file = path.join(root, 'lakefile.toml');
   if (!fs.existsSync(file)) return [{ relPath: 'lakefile.toml', message: 'lakefile.toml is missing' }];
   const problems = [];
+  if (fs.existsSync(path.join(root, 'lakefile.lean'))) {
+    problems.push({ relPath: 'lakefile.lean', message: 'lakefile.lean sits beside lakefile.toml — Lake builds from lakefile.lean when both exist, so the build options lean-definition reads in lakefile.toml are not the ones Lake uses; remove lakefile.lean' });
+  }
   const report = (n, message) => problems.push({ relPath: 'lakefile.toml', message: `line ${n}: ${message}` });
   const value = String.raw`(?:"[^"\\]*"|true|false|\[\s*(?:"[^"\\]*"\s*(?:,\s*"[^"\\]*"\s*)*)?\]|\{[^{}]*\})`;
   const entry = new RegExp(String.raw`^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(${value})$`);
@@ -400,6 +409,10 @@ function lakefileProblems(root) {
       const where = table === '' ? 'the package table' : table === 'leanOptions' ? '`[leanOptions]`' : `\`[[${table}]]\``;
       report(n, `\`${key}\` in ${where} is not a key lean-definition admits — a build option (\`moreLeanArgs\`, \`plugins\`, \`moreServerArgs\`, a Lean option) can change what Lean reads a source as while the syntax audit and the kernel replay still pass`);
       return;
+    }
+    if (key === 'srcDir') {
+      const dir = /^"([^"\\]*)"$/.exec(val);
+      if (!dir || !LAKEFILE_SRC_DIRS.includes(dir[1])) report(n, `\`srcDir = ${val}\` is not a source tree lean-definition reads — Lake would resolve this target's modules there, while the audits read ${LAKEFILE_SRC_DIRS.map((d) => `\`${d}\``).join(' and ')}`);
     }
     if (key === 'leanOptions' && table !== 'leanOptions') {
       const inner = /^\{\s*(.*?)\s*\}$/.exec(val);
