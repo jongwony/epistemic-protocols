@@ -6,9 +6,9 @@ import Audit.Syntax
 
 open Lean Audit.Syntax
 
-unsafe def audit (role : Role) (text : String) : IO Unit := do
+unsafe def audit (role : Role) (text : String) (ns : Option Name := none) : IO Unit := do
   let env ← initEnv
-  let problems ← auditText env role "<fixture>" text
+  let problems ← auditText env role "<fixture>" text ns
   if problems.isEmpty then IO.println "accepted"
   for p in problems do IO.println s!"{p.line}: {p.message}"
 
@@ -226,3 +226,24 @@ meta import EpistemicProtocols.ToolGrounding
 namespace N
 end N
 "
+
+-- A Theorems module declares its names in its contract's namespace: one that opens another, even a
+-- core type's, reads its own declarations bare in a scope the shadowing rule does not read.
+/--
+info: 3: `namespace Nat` is not `Aitesis`, the namespace this file's target declares its names in — a contract and its Theorems module declare their names in the contract's own namespace
+-/
+#guard_msgs in
+#eval audit .theorems "module
+public import Contract.Aitesis
+namespace Nat
+private def discard : Nat := 0
+end Nat
+" (some `Aitesis)
+
+/-- info: accepted -/
+#guard_msgs in
+#eval audit .theorems "module
+public import Contract.Aitesis
+namespace Aitesis
+end Aitesis
+" (some `Aitesis)

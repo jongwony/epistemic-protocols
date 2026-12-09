@@ -169,6 +169,8 @@ structure State where
   reported : Array String.Pos.Raw := #[]
   /-- The `namespace` commands read so far. -/
   namespaces : Nat := 0
+  /-- The first `namespace` the file opens, with where it is written. -/
+  opened : Option (Name × Nat) := none
 
 abbrev M := StateM State
 
@@ -250,6 +252,9 @@ def command (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
   else if k == ``Parser.Command.namespace then
     if (← get).namespaces > 0 then
       report ctx stx "a second `namespace` — a contract or its Theorems module opens one namespace, so every name it declares is read in that one scope"
+    else
+      let line := (ctx.fileMap.toPosition (stx.getPos?.getD 0)).line
+      modify fun s => { s with opened := some (stx[1].getId, line) }
     modify fun s => { s with namespaces := s.namespaces + 1 }
     if stx[1].getId.getNumParts != 1 then
       report ctx stx[1] s!"`namespace {stx[1].getId}` opens a nested namespace — a contract or its Theorems module opens one single-component namespace, so every name it declares is read in that one scope"
@@ -293,8 +298,11 @@ def header (ctx : Parser.InputContext) (role : Role) (stx : Syntax) : M Unit := 
         report ctx i s!"`import all {i[4].getId}` reaches the module's private declarations — a Theorems module imports its contract and the shared sections plainly (`public import`)"
 
 /-- Parse `text` against `env`'s parser tables, command by command, and report what is not
-    admitted. Nothing is elaborated. -/
-def auditText (env : Environment) (role : Role) (path text : String) : IO (Array Problem) := do
+    admitted. Nothing is elaborated. Where `ns` names the namespace the file's target declares its
+    names in, the one namespace the file opens must be that one: the shadowing rule reads a
+    target's declarations as written bare in its own namespace. -/
+def auditText (env : Environment) (role : Role) (path text : String) (ns : Option Name := none) :
+    IO (Array Problem) := do
   let t ← IO.ofExcept (tables env)
   let ctx := Parser.mkInputContext text path
   let (hdr, state, messages) ← Parser.parseHeader ctx
@@ -317,6 +325,9 @@ def auditText (env : Environment) (role : Role) (path text : String) : IO (Array
       break
   if out.namespaces == 0 then
     out := { out with problems := out.problems.push { line := 1, message := "the file opens no `namespace` — a contract or its Theorems module declares its names in one single-component namespace" } }
+  if let (some want, some (got, line)) := (ns, out.opened) then
+    if got != want then
+      out := { out with problems := out.problems.push { line, message := s!"`namespace {got}` is not `{want}`, the namespace this file's target declares its names in — a contract and its Theorems module declare their names in the contract's own namespace" } }
   for m in log.toList do
     if m.severity == .error then
       let p : Problem := { line := m.pos.line, message := s!"Lean's parser rejects the text here: {← m.data.toString}" }
@@ -333,10 +344,11 @@ def importedModules (path text : String) : IO (Array String) := do
   return hdr.raw[2].getArgs.filterMap fun i =>
     if i.isOfKind ``Parser.Module.import then some i[4].getId.toString else none
 
-/-- Audit the file at `path` in `role`. -/
-def auditFile (env : Environment) (role : Role) (path : String) : IO FileReport := do
+/-- Audit the file at `path` in `role`, against the namespace `ns` names where one is given. -/
+def auditFile (env : Environment) (role : Role) (path : String) (ns : Option Name := none) :
+    IO FileReport := do
   let text ← IO.FS.readFile path
-  return { path, problems := ← auditText env role path text, imports := ← importedModules path text }
+  return { path, problems := ← auditText env role path text ns, imports := ← importedModules path text }
 
 /-- Core Lean's environment: the parser tables both readers share. It sets up what importing
     `Init` with its extensions needs — the toolchain's library on the search path (kept after the

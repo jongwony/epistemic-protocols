@@ -304,8 +304,8 @@ function syntaxSources(root, blocks, dir) {
     const full = path.join(root, relPath);
     const at = fs.existsSync(full) ? fs.readFileSync(full, 'utf8').indexOf(block) : -1;
     const offset = at === -1 ? 0 : fs.readFileSync(full, 'utf8').slice(0, at).split('\n').length - 1;
-    sources.push({ role: 'block', file, relPath, offset });
     const ns = blockNamespace(block);
+    sources.push({ role: 'block', file, relPath, offset, ns });
     const theorems = ns && theoremsModulePath(ns);
     if (theorems && fs.existsSync(path.join(root, theorems))) {
       sources.push({ role: 'theorems', file: path.join(root, theorems), relPath: theorems, offset: 0, of: relPath, ns });
@@ -381,7 +381,9 @@ function syntax(root, blocks, lake) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-syntax-'));
   try {
     const sources = syntaxSources(root, blocks, dir);
-    const audit = run(lake, ['exe', 'syntax-audit', ...sources.map((s) => `${s.role}=${s.file}`)], root);
+    // Each source names the namespace its target declares its names in, so the
+    // audit holds the file to it.
+    const audit = run(lake, ['exe', 'syntax-audit', ...sources.map((s) => `${s.role}${s.ns ? `:${s.ns}` : ''}=${s.file}`)], root);
     const result = { status: audit.status, output: audit.output, problems: null, theorems: [], error: null };
     const line = /^SYNTAX (\[.*\])$/m.exec(audit.output);
     if (!line) return result;
