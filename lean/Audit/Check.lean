@@ -151,17 +151,26 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
     admits a plain `open` of these and no other (`Syntax.openableNamespaces`). -/
 def openedNamespaces : List Name := Syntax.openableNamespaces
 
-/-- The spellings of `n` the shadowing rule reads as written bare: each suffix of `n` after a
-    prefix that is the source's own namespace `ns` or is not itself a constant. The source opens
-    `ns` for everything it declares, whether or not a constant shares that name, and a prefix that
-    is no constant is a namespace; inside either the rest is written bare. Any other prefix that is
-    a constant — a type, a structure, an instance — ends the spellings read here. -/
+/-- Whether `p` names a constant as the block declares it. The generated module replaces the
+    block's copy of GROUND with `open Ground`, so a type the block declares as `ns.x` is the
+    constant `o.x` there for a namespace `o` blocks open. -/
+def constantPrefix (env : Environment) (ns p : Name) : Bool :=
+  env.contains p ||
+    (ns.isPrefixOf p && p != ns &&
+      openedNamespaces.any fun o => env.contains (o ++ p.replacePrefix ns .anonymous))
+
+/-- The spellings of `n` the shadowing rule reads as written bare: the suffix of `n` after each of
+    its prefixes, except a prefix that is itself a constant other than the source's own namespace
+    `ns`. The source opens `ns` for everything it declares, whether or not a constant shares that
+    name, and a prefix that is no constant is a namespace; inside either the rest is written bare.
+    A constant prefix — a type, a structure, an instance — is reached qualified or by dot notation,
+    so only its own suffix is not read; the walk goes on to the prefixes above it. -/
 def bareNames (env : Environment) (ns n : Name) : Array Name := Id.run do
   let mut out := #[]
   let mut p := n.getPrefix
   for _ in [0:n.getNumParts] do
-    if env.contains p && p != ns then break
-    out := out.push (n.replacePrefix p .anonymous)
+    unless p != ns && constantPrefix env ns p do
+      out := out.push (n.replacePrefix p .anonymous)
     if p.isAnonymous then break
     p := p.getPrefix
   return out
@@ -224,9 +233,12 @@ def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × C
     MetaM (Array String) := do
   let env ← getEnv
   let mut problems : Array String := #[]
+  let mut reported : Array Name := #[]
   for (n, _) in decls do
     unless ← authored n do continue
     let user := userName n
+    -- A shadowing type's constructors, recursors and fields follow from it; its report covers them.
+    if reported.any (·.isPrefixOf user) then continue
     match aliasMethod env user with
     | .shadows h m =>
       problems := problems.push s!"`{user}` shadows `{m}` — `{user.getPrefix}` is a definition that unfolds to `{h}`, so dot notation on a value of `{user.getPrefix}` reads {owner} `{user.getString!}` where the runtime reader reads `{m}`; rename it"
@@ -244,6 +256,7 @@ def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × C
         if env.contains (o ++ bare) && o ++ bare != user then candidates := candidates.push (o ++ bare)
       unless candidates.isEmpty do
         problems := problems.push s!"`{user}` shadows {showNames candidates} — the text names it `{bare}`, so Lean reads {owner} declaration where the runtime reader reads the one it knows by that name; rename it"
+        reported := reported.push user
         break
   return problems
 

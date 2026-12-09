@@ -38,6 +38,12 @@ def em (p : Prop) : Prop := p
 -- this one; the rule does not read that spelling.
 def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
 
+-- A type the block declares under a core namespace's name: a sibling declaration in `Bad` writes
+-- `Function.comp` and Lean reads this one, where the runtime reader reads the core `Function.comp`.
+structure Function where
+  n : Nat
+def Function.comp (f : Function) : Function := f
+
 -- A method on an alias of a core type: dot notation `c.length` reads it, not `List.length`.
 abbrev Ctx := List Nat
 def Ctx.length (_ : Ctx) : Nat := 42
