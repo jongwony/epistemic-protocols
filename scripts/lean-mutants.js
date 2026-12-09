@@ -114,6 +114,13 @@ function main() {
   if (!ns || !ground) usage(`${relPath} has no namespace or no GROUND section`);
   const canonicalTool = leanContract.canonicalToolGroundingText(fs.readFileSync(path.join(ROOT, leanContract.CANONICAL_TOOL_GROUNDING), 'utf8'));
   if (canonicalTool === null) usage(`${leanContract.CANONICAL_TOOL_GROUNDING} has no ToolGrounding text`);
+  // The generator replaces the block's GROUND and TOOL GROUNDING copies with the canonical
+  // modules, so a block whose copies differ would be read against primitives other than its own.
+  const canonicalGround = leanContract.canonicalGroundText(fs.readFileSync(path.join(ROOT, leanContract.CANONICAL_GROUND), 'utf8'));
+  if (canonicalGround === null) usage(`${leanContract.CANONICAL_GROUND} has no Ground text`);
+  if (ground.text !== canonicalGround) usage(`${relPath}'s GROUND section differs from ${leanContract.CANONICAL_GROUND} — the built contract would read the canonical primitive, not the block's`);
+  const toolCopy = leanContract.toolGroundingSpan(block, canonicalTool);
+  if (toolCopy && !toolCopy.matches) usage(`${relPath}'s TOOL GROUNDING section does not open with the text of ${leanContract.CANONICAL_TOOL_GROUNDING} — the built contract would read the canonical vocabulary, not the block's`);
 
   const lake = leanContract.resolveLeanTool('lake', 'LAKE', ROOT);
   if (!lake) usage('No Lean toolchain reachable ($LAKE, PATH, ~/.elan/bin)');
