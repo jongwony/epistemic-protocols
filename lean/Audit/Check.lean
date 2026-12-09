@@ -173,7 +173,7 @@ def auditShadowing (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
     for a in getAliases env rest (skipProtected := false) do
       candidates := candidates.push a
     for o in openedNamespaces do
-      if env.contains (o ++ rest) then candidates := candidates.push (o ++ rest)
+      if env.contains (o ++ rest) && o ++ rest != user then candidates := candidates.push (o ++ rest)
     unless candidates.isEmpty do
       reported := reported.push rest
       problems := problems.push s!"`{user}` shadows {showNames candidates} — the text names it `{rest}`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it"
@@ -216,7 +216,7 @@ def auditTarget (u : Target) : MetaM Report := do
   r := { r with judgments := judgments.map toString }
   if u.groundsOperations then
     r := { r with problems := r.problems ++ (← auditGrounding u contractDecls) }
-    r := { r with problems := r.problems ++ (← auditShadowing u contractDecls) }
+  r := { r with problems := r.problems ++ (← auditShadowing u contractDecls) }
 
   -- The Theorems module: public theorems are the guarantees, private ones helpers; it adds no
   -- axiom and no public definition, and every declaration rests only on allowed axioms and the
