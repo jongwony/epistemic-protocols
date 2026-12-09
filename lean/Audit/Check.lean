@@ -151,11 +151,13 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
     admits a plain `open` of these and no other (`Syntax.openableNamespaces`). -/
 def openedNamespaces : List Name := Syntax.openableNamespaces
 
-/-- The spellings a text can write for `n` unqualified: each suffix of `n` after a prefix that is
-    not itself a constant. Such a prefix is a namespace, and inside it the rest is written bare. A
-    prefix that is a constant — a type, a structure, an instance — makes `n` a dotted name, reached
-    qualified or by dot notation: the syntax audit admits one single-component `namespace` per
-    source and opens only `openedNamespaces`, so no source writes a name past such a prefix bare. -/
+/-- The spellings of `n` the shadowing rule reads as written bare: each suffix of `n` after a
+    prefix that is not itself a constant. Such a prefix is a namespace, and inside it the rest is
+    written bare. A prefix that is a constant — a type, a structure, an instance — ends the
+    spellings read here: outside that constant's own dotted declarations a source reaches the name
+    qualified or by dot notation, since the syntax audit admits one single-component `namespace` per
+    source and opens only `openedNamespaces`. Inside the body of a declaration `C.d`, Lean opens `C`
+    and the rest is written bare there; this rule does not read that spelling. -/
 def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
   let mut out := #[]
   let mut p := n.getPrefix
@@ -212,8 +214,10 @@ def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
     `decide`, or a member of a namespace blocks open — Lean reads the author's declaration while
     the runtime reader may read the one it knows by that name. A different type does not tell them
     apart: a declaration of another type can still elaborate at a use the core one fits. Which name
-    a reader already knows is not something the environment shows, so every shadow is reported and
-    renamed. -/
+    a reader already knows is not something the environment shows, so every shadow this reads is
+    reported and renamed. It reads the spellings `bareNames` gives and the methods `aliasMethod`
+    finds; a bare name inside the body of a dotted declaration under its own constant prefix, a
+    local binder and a local instance are not declarations here, and it does not read them. -/
 def auditShadowing (module : Name) (owner : String) (decls : Array (Name × ConstantInfo)) :
     MetaM (Array String) := do
   let env ← getEnv

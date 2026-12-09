@@ -29,7 +29,9 @@ end Sub
 -- Shadows `Classical.em`, which a block reads under `open Classical in`.
 def em (p : Prop) : Prop := p
 
--- Dotted under a type, reached qualified or by dot notation: not a shadow of `MonadStateOf.set`.
+-- Dotted under a type: the rule reads no bare `set` for it, so it reports no shadow of
+-- `MonadStateOf.set`. Inside the body of another `Tag.` declaration Lean would read a bare `set` as
+-- this one; the rule does not read that spelling.
 def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
 
 -- A method on an alias of a core type: dot notation `c.length` reads it, not `List.length`.

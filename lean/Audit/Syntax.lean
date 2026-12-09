@@ -3,15 +3,17 @@ import Lean
 /-! The syntax audit, read from Lean's own parser before anything is elaborated.
 
 A Lean source is read by two readers: Lean, and the model reading the SKILL.md block at runtime.
-This audit narrows what a source may write, so that what it writes reads the same to both: each
-file is parsed against core Lean's parser tables (`Init`, nothing else) and every node it yields
-is checked against what this file admits, without elaborating a command. Closed here: a syntax
-extension, an attribute, a modifier, an option, a term form `contextSwitchKinds` names, a
-quotation, a tactic or helper form not yet reviewed, an `open` beyond its plain form or of a
-namespace `openableNamespaces` does not name, a second or a multi-component `namespace`, and an
-`instance` of a class other than `Nonempty`. A name the text writes that means a declaration of
-the module's own is the environment audit's (`Audit.Check`, shadowing). A parse error is a
-problem as well: the parse is the reading this audit vouches for. -/
+This audit narrows what a source may write, closing named shapes in which the two would read it
+differently: each file is parsed against core Lean's parser tables (`Init`, nothing else) and
+every node it yields is checked against what this file admits, without elaborating a command.
+Closed here: a syntax extension, an attribute, a modifier, an option, a term form
+`contextSwitchKinds` names, a quotation, a tactic or helper form not yet reviewed, an `open`
+beyond its plain form or of a namespace `openableNamespaces` does not name, a second or a
+multi-component `namespace`, and an `instance` of a class other than `Nonempty`. Every other term
+form `Init` registers is admitted. A name the text writes that means a declaration of the
+module's own is the environment audit's (`Audit.Check`, shadowing). Not read here: a local binder
+named like a declaration the reader knows, and a local instance (`let`, `letI`, `haveI` of a class
+type). A parse error is a problem as well: the parse is the reading this audit vouches for. -/
 
 open Lean
 
