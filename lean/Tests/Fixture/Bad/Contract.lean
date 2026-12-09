@@ -72,6 +72,11 @@ def Pair.total (p : Pair) : Nat := p.1 + p.2
 -- `protected`: never reached by its last component alone, so not a shadow of the core `id`.
 protected def id (n : Nat) : Nat := n
 
+-- A field the block names under a core namespace's name: `Classical.em` written in the block is
+-- this projection for Lean, the core `Classical.em` for the runtime reader.
+structure Classical where
+  em : Nat
+
 end Bad
 
 -- Declared after the namespace closes: the text names it bare at the root.

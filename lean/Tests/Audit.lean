@@ -19,6 +19,12 @@ def report (t : Target) : MetaM Unit := do
   IO.println s!"witnesses: {r.witnesses}"
   for p in r.problems do IO.println s!"problem: {p}"
 
+/-- Whether a problem of `t`'s report mentions each needle, by label. -/
+def reportFacts (t : Target) (facts : List (String × String)) : MetaM Unit := do
+  let r ← auditTarget t
+  for (label, needle) in facts do
+    IO.println s!"{label}: {r.problems.any fun p => (p.splitOn needle).length > 1}"
+
 def good : Target := { ns := `Good, contract := `Tests.Fixture.Good.Contract, theorems := `Tests.Fixture.Good.Theorems }
 def bad : Target := { ns := `Bad, contract := `Tests.Fixture.Bad.Contract, theorems := `Tests.Fixture.Bad.Theorems }
 def foreign : Target := { ns := `Foreign, contract := `Tests.Fixture.Foreign.Contract, theorems := `Tests.Fixture.Foreign.Theorems }
@@ -41,6 +47,7 @@ witnesses: #[Bad.instNonemptyTag]
 problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — a proof is verification, not contract: state and prove it in `Tests.Fixture.Bad.Theorems`
 problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
 problem: `Tests.Fixture.Bad.Contract` declares no `inductive Bad.Op` — each operation the contract grounds is a constructor of `Op`, annotated in `grounding`
+problem: `Bad.Classical.em` shadows `Classical.em` — the text names it `Classical.em`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Ctx` reads the contract's `length` where the runtime reader reads `List.length`; rename it
 problem: `Bad.Function.comp` shadows `Function.comp` — the text names it `Function.comp`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.Inner.length` shadows `List.length` — `Bad.Inner` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Inner` reads the contract's `length` where the runtime reader reads `List.length`; rename it
@@ -69,40 +76,16 @@ problem: the `Nonempty` witness for `axiom Bad.tagOf` rests on `Bad.tagOf` — a
 #eval report bad
 
 -- A contract that grounds no operations is still read for shadowing: only the TOOL GROUNDING
--- rules turn on `groundsOperations`.
+-- rules turn on `groundsOperations`. The full report is the one above; this states the two facts
+-- the setting turns on.
 /--
-info: guarantees: #[Bad._unchecked, Bad.rests_on_cheat, Bad.rests_on_sorry, Bad.unrelated]
-helpers: #[Bad.hidden_cheat]
-judgments: #[Bad.never, Bad.tagOf]
-witnesses: #[Bad.instNonemptyTag]
-problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — a proof is verification, not contract: state and prove it in `Tests.Fixture.Bad.Theorems`
-problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
-problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Ctx` reads the contract's `length` where the runtime reader reads `List.length`; rename it
-problem: `Bad.Function.comp` shadows `Function.comp` — the text names it `Function.comp`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `Bad.Inner.length` shadows `List.length` — `Bad.Inner` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Inner` reads the contract's `length` where the runtime reader reads `List.length`; rename it
-problem: `Bad.Machine.run` shadows `StateT.run` — `Bad.Machine` is a definition that unfolds to `StateT`, so dot notation on a value of `Bad.Machine` reads the contract's `run` where the runtime reader reads `StateT.run`; rename it
-problem: `Bad.Outer.size` shadows `Bad.Inner.size` — `Bad.Outer` is a definition that unfolds to `Bad.Inner`, so dot notation on a value of `Bad.Outer` reads the contract's `size` where the runtime reader reads `Bad.Inner.size`; rename it
-problem: `Bad.Pred.comp` shadows `Function.comp` — `Bad.Pred` is a definition that unfolds to `Function`, so dot notation on a value of `Bad.Pred` reads the contract's `comp` where the runtime reader reads `Function.comp`; rename it
-problem: `Bad.Sub.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `Bad.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `Bad.discard` shadows `Functor.discard` — the text names it `discard`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `Bad.em` shadows `Classical.em` — the text names it `em`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `discard` shadows `Functor.discard` — the text names it `discard`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `axiom Bad._cheat` is declared in `Tests.Fixture.Bad.Theorems` — only the block declares an axiom, and there it is a documented model judgment
-problem: `Bad._unchecked` depends on `Bad._cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
-problem: guarantee `Bad._unchecked` states nothing about the contract — its statement mentions no declaration of `Tests.Fixture.Bad.Contract` or GROUND; a lemma it needs is `private`
-problem: `axiom Bad.cheat` is declared in `Tests.Fixture.Bad.Theorems` — only the block declares an axiom, and there it is a documented model judgment
-problem: `Bad.publicDef` is a public definition in `Tests.Fixture.Bad.Theorems` — a definition of the contract lives in the block; a helper is `private`
-problem: `Bad.rests_on_cheat` depends on `Bad.cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
-problem: `Bad.rests_on_sorry` uses `sorry`
-problem: guarantee `Bad.unrelated` states nothing about the contract — its statement mentions no declaration of `Tests.Fixture.Bad.Contract` or GROUND; a lemma it needs is `private`
-problem: `Bad.hidden_cheat` depends on `Bad.cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
-problem: `Bad.not` shadows `Bool.not` — the text names it `not`, so Lean reads the Theorems module's declaration where the runtime reader reads the one it knows by that name; rename it
-problem: `axiom Bad.never` is a judgment whose type has no `Nonempty` instance — declare one in `Tests.Fixture.Bad.Theorems`, so the judgment cannot assume what nothing inhabits
-problem: the `Nonempty` witness for `axiom Bad.tagOf` rests on `Bad.tagOf` — a witness may name a judgment's type or predicate, and otherwise rests only on `propext`, `Classical.choice`, `Quot.sound`
+info: grounding read: false
+shadowing read: true
 -/
 #guard_msgs in
-#eval report { bad with groundsOperations := false }
+#eval reportFacts { bad with groundsOperations := false }
+  [("grounding read", "declares no `inductive Bad.Op`"),
+   ("shadowing read", "`Bad.decide` shadows `Decidable.decide`")]
 
 -- GROUND declares no judgment.
 /--

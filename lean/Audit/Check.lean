@@ -62,6 +62,12 @@ def authored (n : Name) : MetaM Bool := do
   if (← getEnv).isProjectionFn n then return false
   return (← findDeclarationRanges? n).isSome
 
+/-- A declaration the shadowing rule reads: one the author wrote, or a structure field the author
+    named, whose projection the text can write as `T.field`. -/
+def shadowable (n : Name) : MetaM Bool := do
+  if (← getEnv).isProjectionFn n then return (← findDeclarationRanges? n).isSome
+  authored n
+
 /-- An instance of `Nonempty _`: the witness a judgment's type needs. -/
 def isNonemptyWitness (n : Name) (ci : ConstantInfo) : MetaM Bool := do
   return (Meta.isInstanceCore (← getEnv) n) && ci.type.getForallBody.isAppOf ``Nonempty
@@ -235,7 +241,7 @@ def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × C
   let mut problems : Array String := #[]
   let mut reported : Array Name := #[]
   for (n, _) in decls do
-    unless ← authored n do continue
+    unless ← shadowable n do continue
     let user := userName n
     -- A shadowing type's constructors, recursors and fields follow from it; its report covers them.
     if reported.any (·.isPrefixOf user) then continue
