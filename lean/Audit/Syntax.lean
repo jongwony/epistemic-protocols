@@ -403,9 +403,13 @@ def auditFile (env : Environment) (role : Role) (path : String) (ns : Option Nam
 /-- Core Lean's environment: the parser tables both readers share. It sets up what importing
     `Init` with its extensions needs — the toolchain's library on the search path (kept after the
     caller's own entries) and initializer execution — so a caller, a dependent package's
-    executable included, calls it directly. -/
+    executable included, calls it directly, as often as it needs: the toolchain's library joins
+    the search path once. -/
 unsafe def initEnv : IO Environment := do
-  initSearchPath (← findSysroot) (← searchPathRef.get)
+  let sysroot ← findSysroot
+  let path ← searchPathRef.get
+  unless path.contains (sysroot / "lib" / "lean") do
+    initSearchPath sysroot path
   enableInitializersExecution
   importModules #[{ module := `Init }] {} (loadExts := true)
 
