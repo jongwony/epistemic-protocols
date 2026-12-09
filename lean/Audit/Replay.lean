@@ -43,6 +43,8 @@ structure Verdict where
   rejected : Option Name := none
   declaration : Option Name := none
   message : Option String := none
+  /-- The rejection is two targets declaring one name differently, not the kernel's. -/
+  duplicate : Bool := false
   deriving ToJson
 
 /-- The declaration a replay failure names (`while replaying declaration 'X'`). -/
@@ -51,7 +53,16 @@ def failedDeclaration (msg : String) : Option Name :=
   | _ :: rest :: _ => (rest.splitOn "'").head?.map String.toName
   | _ => none
 
-/-- Replay every target's declarations in one kernel pass over the imports no target provides. -/
+/-- Two copies of one name state the same declaration: the same universe parameters, type and
+    value, so one replay vouches for both. -/
+def sameDeclaration (a b : ConstantInfo) : Bool :=
+  a.levelParams == b.levelParams && a.type == b.type && a.value? == b.value?
+
+/-- Replay every target's declarations in one kernel pass over the imports no target provides.
+    Targets that never import one another can each carry a declaration under one name (an
+    equation lemma a proof realized in each); the kernel takes one declaration per name, so a
+    later copy is replayed only by the first's replay, and a copy that states another declaration
+    fails the verdict rather than going unchecked. -/
 unsafe def replayAll (modules : Array Name) : IO Verdict := do
   let targets ← modules.mapM readTarget
   let own : NameSet := modules.foldl (·.insert ·) {}
@@ -66,8 +77,14 @@ unsafe def replayAll (modules : Array Name) : IO Verdict := do
   let mut owner : Std.HashMap Name Name := {}
   for t in targets do
     for (n, ci) in t.constants do
-      newConstants := newConstants.insert n ci
-      owner := owner.insert n t.module
+      match newConstants[n]? with
+      | some first =>
+        unless sameDeclaration first ci do
+          return { rejected := t.module, declaration := n, duplicate := true,
+                   message := s!"`{n}` is declared differently in {owner[n]?.getD .anonymous} and {t.module} — the kernel replays one declaration per name, so it cannot vouch for both" }
+      | none =>
+        newConstants := newConstants.insert n ci
+        owner := owner.insert n t.module
   let (_, s) ← importModulesCore imports |>.run
   let env ← finalizeImport s imports {} 0 false false (isModule := true)
   -- The imported regions stay mapped until the process exits: freeing them while the

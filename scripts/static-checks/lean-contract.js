@@ -337,6 +337,14 @@ function syntax(root, blocks, lake) {
       result.error = e.message;
       return result;
     }
+    // A readout vouches only for the sources it names: one report per source,
+    // in order, each for that source's file.
+    const covered = Array.isArray(reports) && reports.length === sources.length
+      && reports.every((report, i) => report && report.path === sources[i].file && Array.isArray(report.problems));
+    if (!covered) {
+      result.error = `the readout reports on ${Array.isArray(reports) ? reports.length : 0} file(s), not the ${sources.length} source(s) it was given`;
+      return result;
+    }
     result.problems = [];
     for (const [i, report] of reports.entries()) {
       const source = sources[i];
@@ -397,12 +405,17 @@ function check(root, blocks, lake, { syntaxAudited = false } = {}) {
   if (replayLine) {
     try { verdict = JSON.parse(replayLine[1]); } catch { verdict = null; }
   }
+  // `verdict` is false when the replay printed no readout, so the replay did
+  // not run to a verdict; `replayed` is what a passing readout vouches for.
   result.replay = {
     status: replay.status,
     output: verdict && verdict.message ? verdict.message : replay.output,
     modules,
+    verdict: verdict !== null,
+    replayed: verdict && Array.isArray(verdict.replayed) ? verdict.replayed : [],
     rejected: verdict ? verdict.rejected : null,
     declaration: verdict ? verdict.declaration : null,
+    duplicate: Boolean(verdict && verdict.duplicate),
   };
   return result;
 }

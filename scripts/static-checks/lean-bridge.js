@@ -418,15 +418,32 @@ function checkLeanDefinition(ctx) {
   // admitted what it rejects only if a check was switched off where the module
   // was built — an option set outside the Lean source, such as
   // `-Ddebug.skipKernelTC` in lakefile.toml — or the environment was altered.
-  if (result.replay.status !== 0) {
-    const module = result.replay.rejected;
+  // A unit passes only on a readout that names every module it was asked to
+  // replay; a readout missing, or one naming fewer, vouches for nothing.
+  const replay = result.replay;
+  const excerpt = replay.output.trim().split('\n').slice(0, 4).join(' | ');
+  if (!replay.verdict) {
+    fail('lakefile.toml', `The kernel replay (\`lake exe kernel-replay\`) did not run to a verdict (exit ${replay.status}, no readout): ${excerpt || 'no output'} — no unit's replay is vouched for`);
+    return;
+  }
+  if (replay.status !== 0) {
+    const module = replay.rejected;
     const owner = module && units.find(({ ns }) => shared.has(ns)
       ? module === `EpistemicProtocols.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`
       : module === `Contract.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`);
-    const excerpt = result.replay.output.trim().split('\n').slice(0, 4).join(' | ');
-    fail(owner ? owner.relPath : 'lakefile.toml', `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${result.replay.declaration ? ` at \`${result.replay.declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
-    // The replay stops at the first declaration the kernel rejects, so no
+    const where = owner ? owner.relPath : 'lakefile.toml';
+    if (replay.duplicate) {
+      fail(where, `The kernel replay (\`lake exe kernel-replay\`) cannot vouch for \`${module}\`: ${excerpt} — rename the declaration so each built module's declarations reach the kernel`);
+    } else {
+      fail(where, `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${replay.declaration ? ` at \`${replay.declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
+    }
+    // The replay stops at the first declaration it cannot vouch for, so no
     // unit's replay is vouched for and none passes.
+    return;
+  }
+  const unreplayed = replay.modules.filter((m) => !replay.replayed.includes(m));
+  if (unreplayed.length > 0) {
+    fail('lakefile.toml', `The kernel replay (\`lake exe kernel-replay\`) exited 0 but its readout does not name ${unreplayed.map((m) => `\`${m}\``).join(', ')} — no unit passes on a replay that does not cover it`);
     return;
   }
   results.pass.push(...passes);
