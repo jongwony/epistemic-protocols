@@ -4,8 +4,9 @@ import Lean
 
 It parses one Lean Definition block with core Lean's parser tables, without elaborating it, and
 lists the places where a one-token or one-branch change flips what a definition computes: a boolean
-connective, a negation, a boolean literal, the branches of an `if`, and a constructor returned by a
-`match` arm. Only the bodies of `def`, `abbrev` and `instance` declarations are read — a
+connective, a negation, a boolean literal, the branches of an `if`, and a bare constructor `.ctor`
+returned by a `match` arm (an arm returning a constructor applied to arguments, or written
+qualified, gives no site). A change that leaves the text as it was is no site. Only the bodies of `def`, `abbrev` and `instance` declarations are read — a
 declaration's type, an `inductive`, a `structure`, an `axiom` or a `theorem` carries no computation
 the readout mutates. Each site is a byte range of the block and the text that replaces it; the
 readout splices it in and rebuilds, so whether a mutant is killed is the build's to decide. -/
@@ -128,8 +129,9 @@ partial def commandSites (text : String) (fmap : FileMap) (cmd : Syntax) : Array
     let decl := cmd[1]
     if bodyKinds.contains decl.getKind then
       let c : Ctx := { text, fmap, decl := declName decl }
-      decl.getArgs.foldl (init := #[]) fun acc a =>
+      let all := decl.getArgs.foldl (init := #[]) fun acc a =>
         if valueKinds.contains a.getKind then acc ++ sites c a else acc
+      all.filter fun s => s.original != s.replacement
     else #[]
   else #[]
 
