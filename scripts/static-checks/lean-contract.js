@@ -19,7 +19,9 @@
  * One driver runs the whole path, locally, in the static checks, and in CI:
  *   `lake exe syntax-audit` (prints `SYNTAX {json}`) → generate →
  *   `lake build --wfail` → `lake lint` (prints `AUDIT {json}`) →
- *   `lake env leanchecker` over every built contract and Theorems module.
+ *   `lake exe kernel-replay` (prints `REPLAY {json}`): Lean's kernel replays
+ *   every built contract and Theorems module, as `leanchecker` does, in one
+ *   process.
  *
  * Run: node scripts/static-checks/lean-contract.js generate [root]
  *      node scripts/static-checks/lean-contract.js check [root]
@@ -360,8 +362,9 @@ function replayModules(plan) {
 
 // The driver: run the syntax audit (unless the caller already has), generate
 // the contracts, build the package with warnings as errors, run the audit, and
-// have Lean's kernel replay every built module (`leanchecker`), which checks
-// each declaration again whatever options the build ran under. Returns what
+// have Lean's kernel replay every built module (`lake exe kernel-replay`, as
+// `leanchecker` replays them but in one process, importing core Lean once),
+// which checks each declaration again whatever options the build ran under. Returns what
 // each stage produced; the caller judges it. `audit` is the list of per-unit
 // reports, or null when the audit did not run or printed no readout;
 // `auditError` says why a printed readout did not parse. A stage that did not
@@ -388,9 +391,19 @@ function check(root, blocks, lake, { syntaxAudited = false } = {}) {
     }
   }
   const modules = replayModules(plan);
-  const replay = run(lake, ['env', 'leanchecker', ...modules], root);
-  const rejected = /leanchecker found a problem in (\S+)/.exec(replay.output);
-  result.replay = { status: replay.status, output: replay.output, modules, rejected: rejected ? rejected[1] : null };
+  const replay = run(lake, ['exe', 'kernel-replay', ...modules], root);
+  let verdict = null;
+  const replayLine = /^REPLAY (\{.*\})$/m.exec(replay.output);
+  if (replayLine) {
+    try { verdict = JSON.parse(replayLine[1]); } catch { verdict = null; }
+  }
+  result.replay = {
+    status: replay.status,
+    output: verdict && verdict.message ? verdict.message : replay.output,
+    modules,
+    rejected: verdict ? verdict.rejected : null,
+    declaration: verdict ? verdict.declaration : null,
+  };
   return result;
 }
 

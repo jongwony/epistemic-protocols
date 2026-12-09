@@ -27,7 +27,7 @@ globs = ["EpistemicProtocols.+"]
 [[lean_lib]]
 name = "Audit"
 srcDir = "lean"
-roots = ["Audit.Check", "Audit.Syntax", "Audit.Mutants"]
+roots = ["Audit.Check", "Audit.Syntax", "Audit.Mutants", "Audit.Replay"]
 
 # The syntax audit: parses each Lean source with core Lean's parser tables,
 # without elaborating it, and prints `SYNTAX {json}`.
@@ -35,6 +35,14 @@ roots = ["Audit.Check", "Audit.Syntax", "Audit.Mutants"]
 name = "syntax-audit"
 srcDir = "lean"
 root = "Audit.SyntaxMain"
+supportInterpreter = true
+
+# The kernel replay: every built module's declarations through Lean's kernel,
+# as `leanchecker` replays them, in one process; prints `REPLAY {json}`.
+[[lean_exe]]
+name = "kernel-replay"
+srcDir = "lean"
+root = "Audit.ReplayMain"
 supportInterpreter = true
 
 # The mutation-site finder the contract mutation readout

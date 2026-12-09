@@ -110,7 +110,7 @@ function stripLeanComments(source) {
 // preflight over the Lean sources that a cheap scan catches before any build.
 // With a toolchain, Lean's parser reads every source before anything is
 // elaborated (`lake exe syntax-audit`, `lean/Audit/Syntax.lean`), and after the
-// build Lean's kernel replays every built module (`lake env leanchecker`).
+// build Lean's kernel replays every built module (`lake exe kernel-replay`).
 
 
 // Commands and options that can close a goal, add an assumption, or skip the
@@ -414,7 +414,7 @@ function checkLeanDefinition(ctx) {
     fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
   }
 
-  // Lean's kernel replays every built declaration (`leanchecker`). The build
+  // Lean's kernel replays every built declaration (`lake exe kernel-replay`). The build
   // admitted what it rejects only if a check was switched off where the module
   // was built — an option set outside the Lean source, such as
   // `-Ddebug.skipKernelTC` in lakefile.toml — or the environment was altered.
@@ -424,9 +424,9 @@ function checkLeanDefinition(ctx) {
       ? module === `EpistemicProtocols.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`
       : module === `Contract.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`);
     const excerpt = result.replay.output.trim().split('\n').slice(0, 4).join(' | ');
-    fail(owner ? owner.relPath : 'lakefile.toml', `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake env leanchecker\`): ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
-    // leanchecker stops at the first module it rejects, so no unit's replay is
-    // vouched for and none passes.
+    fail(owner ? owner.relPath : 'lakefile.toml', `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake exe kernel-replay\`)${result.replay.declaration ? ` at \`${result.replay.declaration}\`` : ''}: ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
+    // The replay stops at the first declaration the kernel rejects, so no
+    // unit's replay is vouched for and none passes.
     return;
   }
   results.pass.push(...passes);
