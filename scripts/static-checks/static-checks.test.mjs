@@ -217,6 +217,8 @@ describe('lean bridge: lean-definition', () => {
         ['set_option debug.skipKernelTC true in\ntheorem mutation_skip : True := trivial', 'a `debug.` option'],
         // A char literal's quote opens no string, so it hides nothing that follows it.
         ['private def mutationQuote : Char := \'"\'\nset_option debug.skipKernelTC true in\ntheorem mutation_hidden : True := trivial\nprivate def mutationClose : String := ""', 'a `debug.` option'],
+        // A quote after a Unicode identifier character is a prime, so no char literal swallows the string's quote.
+        ['private def mutationα\' (s : String) : String := s\nprivate def mutationPrime : String := mutationα\'"\' ab"\nset_option debug.skipKernelTC true in\ntheorem mutation_primed : True := trivial\nprivate def mutationPrimeClose : String := "x"', 'a `debug.` option'],
         // A comment separates the tokens on either side of it, so it joins nothing into a name.
         ['theorem mutation_joined : 1 = 2 := id/- separated -/sorry', '`sorry`'],
       ];

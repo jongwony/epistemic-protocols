@@ -67,8 +67,11 @@ function stripLeanComments(source) {
       continue;
     }
     // A char literal ('"', '\'', '\n') is one token: its quote opens no string.
+    // After an identifier character (Lean's identifier-rest class, Unicode
+    // letters and subscripts included) the quote is a prime, not a literal.
     const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
-    if (char && !/[\w'.]/.test(source[i - 1] || '')) {
+    const prev = Array.from(source.slice(Math.max(0, i - 2), i)).pop() || '';
+    if (char && !/[\p{L}\p{N}_'!?.₀-ₜᵢ-ᵪⱼ]/u.test(prev)) {
       out += "' '";
       i += char[0].length - 1;
       continue;
