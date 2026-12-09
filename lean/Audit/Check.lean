@@ -166,29 +166,44 @@ def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
     p := p.getPrefix
   return out
 
-/-- The type a reducible alias stands for: unfold `T` through definitions while each unfolds to a
-    constant's application, stopping at the first constant that is not such a definition. -/
-partial def aliasHead (env : Environment) (t : Name) (fuel : Nat := 8) : Option Name := do
-  let some (.defnInfo d) := env.find? t | none
-  let rec strip : Expr → Expr
-    | .lam _ _ b _ => strip b
-    | e => e
-  let h ← (strip d.value).getAppFn.constName?
-  if fuel == 0 then return h
-  match env.find? h with
-  | some (.defnInfo _) => aliasHead env h (fuel - 1)
-  | _ => return h
+/-- What dot notation on a value of `T` may read for a method `m`, found by unfolding `T`. -/
+inductive AliasRead
+  /-- `T` unfolds to nothing with an `m` other than the declaration itself -/
+  | none
+  /-- at the step whose head is `head`, `target` (`head.m`) exists, and dot notation on a value of
+      `T` reaches the declaration where the runtime reader reads `target` -/
+  | shadows (head target : Name)
+  /-- `T` still unfolds after `fuel` steps: the audit cannot tell which `m` dot notation reaches -/
+  | unknown
+  deriving Inhabited
 
-/-- A dotted declaration `T.m` where `T` is a definition standing for a type declared elsewhere
-    whose namespace already has `m`: dot notation on a value of `T` — which unfolds to that type —
-    then reads `T.m`, while the runtime reader reads the method the type already has. Returns the
-    aliased type and that method. -/
-def aliasMethod (env : Environment) (n : Name) : Option (Name × Name) := do
-  let .str t m := n | none
-  let h ← aliasHead env t
-  guard (moduleOf env h != moduleOf env n)
-  guard (env.contains (h ++ .mkSimple m))
-  return (h, h ++ .mkSimple m)
+/-- A definition's body under its parameters. -/
+def stripLambdas : Expr → Expr
+  | .lam _ _ b _ => stripLambdas b
+  | e => e
+
+/-- Unfold `T.m`'s prefix one definition at a time. At every step the body's head is a type a
+    value of `T` also has — a constant applied to arguments, or `Function` for a function type —
+    and dot notation tries that head's `m` as well, so `head.m` existing at any step is a shadow. A
+    structure, an inductive or any other non-definition ends the walk. -/
+def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
+  match n with
+  | .str t m =>
+    let rec go (t : Name) : Nat → AliasRead
+      | 0 => if env.find? t matches some (.defnInfo _) then .unknown else .none
+      | fuel + 1 =>
+        match env.find? t with
+        | some (.defnInfo d) =>
+          let body := stripLambdas d.value
+          let head? := if body.isForall then some `Function else body.getAppFn.constName?
+          match head? with
+          | Option.none => .none
+          | some h =>
+            let target := h ++ .mkSimple m
+            if env.contains target && target != n then .shadows h target else go h fuel
+        | _ => .none
+    go t fuel
+  | _ => .none
 
 /-- Shadowing, read from the environment: a declaration the module's author wrote takes a name the
     text can write unqualified, wherever it was declared — under the contract's namespace, a
@@ -206,8 +221,12 @@ def auditShadowing (module : Name) (owner : String) (decls : Array (Name × Cons
   for (n, _) in decls do
     unless ← authored n do continue
     let user := userName n
-    if let some (alias, m) := aliasMethod env user then
-      problems := problems.push s!"`{user}` shadows `{m}` — `{user.getPrefix}` is a reducible alias of `{alias}`, so dot notation on a value of that type reads the contract's `{user.getString!}` where the runtime reader reads `{m}`; rename it"
+    match aliasMethod env user with
+    | .shadows h m =>
+      problems := problems.push s!"`{user}` shadows `{m}` — `{user.getPrefix}` is a definition that unfolds to `{h}`, so dot notation on a value of `{user.getPrefix}` reads {owner} `{user.getString!}` where the runtime reader reads `{m}`; rename it"
+    | .unknown =>
+      problems := problems.push s!"`{user}` is a method on `{user.getPrefix}`, which still unfolds after 8 steps — the audit cannot tell which `{user.getString!}` dot notation reaches; declare the method on a structure or inductive, or shorten the chain"
+    | .none => pure ()
     for bare in bareNames env user do
       -- A `protected` declaration is never reached by its last component alone.
       if bare.getNumParts == 1 && isProtected env n then continue

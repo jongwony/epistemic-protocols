@@ -41,7 +41,11 @@ witnesses: #[Bad.instNonemptyTag]
 problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — a proof is verification, not contract: state and prove it in `Tests.Fixture.Bad.Theorems`
 problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
 problem: `Tests.Fixture.Bad.Contract` declares no `inductive Bad.Op` — each operation the contract grounds is a constructor of `Op`, annotated in `grounding`
-problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a reducible alias of `List`, so dot notation on a value of that type reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Ctx` reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Inner.length` shadows `List.length` — `Bad.Inner` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Inner` reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Machine.run` shadows `StateT.run` — `Bad.Machine` is a definition that unfolds to `StateT`, so dot notation on a value of `Bad.Machine` reads the contract's `run` where the runtime reader reads `StateT.run`; rename it
+problem: `Bad.Outer.size` shadows `Bad.Inner.size` — `Bad.Outer` is a definition that unfolds to `Bad.Inner`, so dot notation on a value of `Bad.Outer` reads the contract's `size` where the runtime reader reads `Bad.Inner.size`; rename it
+problem: `Bad.Pred.comp` shadows `Function.comp` — `Bad.Pred` is a definition that unfolds to `Function`, so dot notation on a value of `Bad.Pred` reads the contract's `comp` where the runtime reader reads `Function.comp`; rename it
 problem: `Bad.Sub.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.discard` shadows `Functor.discard` — the text names it `discard`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
@@ -72,7 +76,11 @@ judgments: #[Bad.never, Bad.tagOf]
 witnesses: #[Bad.instNonemptyTag]
 problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — a proof is verification, not contract: state and prove it in `Tests.Fixture.Bad.Theorems`
 problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
-problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a reducible alias of `List`, so dot notation on a value of that type reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Ctx` reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Inner.length` shadows `List.length` — `Bad.Inner` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Inner` reads the contract's `length` where the runtime reader reads `List.length`; rename it
+problem: `Bad.Machine.run` shadows `StateT.run` — `Bad.Machine` is a definition that unfolds to `StateT`, so dot notation on a value of `Bad.Machine` reads the contract's `run` where the runtime reader reads `StateT.run`; rename it
+problem: `Bad.Outer.size` shadows `Bad.Inner.size` — `Bad.Outer` is a definition that unfolds to `Bad.Inner`, so dot notation on a value of `Bad.Outer` reads the contract's `size` where the runtime reader reads `Bad.Inner.size`; rename it
+problem: `Bad.Pred.comp` shadows `Function.comp` — `Bad.Pred` is a definition that unfolds to `Function`, so dot notation on a value of `Bad.Pred` reads the contract's `comp` where the runtime reader reads `Function.comp`; rename it
 problem: `Bad.Sub.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.decide` shadows `Decidable.decide` — the text names it `decide`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.discard` shadows `Functor.discard` — the text names it `discard`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it

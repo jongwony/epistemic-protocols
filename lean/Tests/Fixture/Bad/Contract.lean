@@ -36,6 +36,23 @@ def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
 abbrev Ctx := List Nat
 def Ctx.length (_ : Ctx) : Nat := 42
 
+-- A method on an alias of a function type: dot notation `p.comp` reads it, not `Function.comp`.
+abbrev Pred := Nat → Prop
+def Pred.comp (p : Pred) (_f : Nat → Nat) : Pred := p
+
+-- A chain of aliases: dot notation on an `Outer` value tries `Inner.size` on the way to `List`,
+-- and on an `Inner` value tries `List.length`.
+abbrev Inner := List Nat
+abbrev Outer := Inner
+def Inner.size (_ : Inner) : Nat := 7
+def Outer.size (_ : Outer) : Nat := 8
+def Inner.length (_ : Inner) : Nat := 9
+
+-- An alias of a core definition that has the method itself: `StateT.run`, before what `StateT`
+-- unfolds to.
+abbrev Machine := StateT Nat Id
+def Machine.run (_ : Machine Nat) : Nat := 0
+
 -- A method on an alias whose type has no method of that name: nothing to shadow.
 abbrev Pair := Nat × Nat
 def Pair.total (p : Pair) : Nat := p.1 + p.2
