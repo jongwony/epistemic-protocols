@@ -71,8 +71,8 @@ function parseArgs(argv) {
   return args;
 }
 
-// The Lake package without its generated contracts and build outputs, with
-// warnings left as warnings: a mutant is judged by whether it builds.
+// The Lake package without its generated contracts and build outputs, as the
+// repository configures it; `relaxWarnings` relaxes it once the baseline holds.
 function copyPackage(dest) {
   for (const file of ['lakefile.toml', 'lean-toolchain', 'lake-manifest.json']) {
     fs.copyFileSync(path.join(ROOT, file), path.join(dest, file));
@@ -81,9 +81,13 @@ function copyPackage(dest) {
     recursive: true,
     filter: (src) => path.relative(ROOT, src) !== leanContract.GENERATED_DIR,
   });
-  // Every `warningAsError = true` — in `[leanOptions]` or an inline `leanOptions` table, with any
-  // spacing or trailing comment — becomes false, and the copy is read again to confirm none is
-  // left: a mutant whose proof still holds but now warns would otherwise be counted killed.
+}
+
+// After the baseline holds under the ordinary audit: every `warningAsError = true` — in
+// `[leanOptions]` or an inline `leanOptions` table, with any spacing or trailing comment — becomes
+// false, and the copy is read again to confirm none is left, since a mutant whose proof still holds
+// but now warns would otherwise be counted killed.
+function relaxWarnings(dest) {
   const lakefile = path.join(dest, 'lakefile.toml');
   const relaxed = fs.readFileSync(lakefile, 'utf8').replace(/\bwarningAsError(\s*=\s*)true\b/g, 'warningAsError$1false');
   fs.writeFileSync(lakefile, relaxed);
@@ -151,10 +155,22 @@ function main() {
 
     const theorems = `EpistemicProtocols.${ns}.Theorems`;
     const contract = `Contract.${ns}`;
-    const baseline = leanContract.run(lake, ['build', theorems], tmp);
+    // The baseline is held to the ordinary audit — warnings as errors, and the audit's readout
+    // for this unit clean — before warnings are relaxed for the mutants: a guarantee still proved
+    // by `sorry` would otherwise build and let every mutant read as surviving it.
+    const baseline = leanContract.run(lake, ['build', '--wfail', theorems, 'EpistemicProtocols.Ground.Theorems', 'EpistemicProtocols.ToolGrounding.Theorems'], tmp);
     if (baseline.status !== 0) {
-      throw new ToolError(`The unmutated contract does not build in the copy:\n${leanContract.diagnostics(baseline.output).slice(0, 5).join('\n') || baseline.output.slice(-2000)}`);
+      throw new ToolError(`The unmutated contract does not build in the copy with warnings as errors:\n${leanContract.diagnostics(baseline.output).slice(0, 5).join('\n') || baseline.output.slice(-2000)}`);
     }
+    const lint = leanContract.run(lake, ['lint', '--', ns], tmp);
+    const readout = /^AUDIT (\[.*\])$/m.exec(lint.output);
+    let report = null;
+    try { report = readout && JSON.parse(readout[1]).find((r) => r.ns === ns); } catch { report = null; }
+    if (!report) throw new ToolError(`The audit printed no readout for ${ns} on the unmutated contract:\n${lint.output.slice(-2000)}`);
+    if (report.problems.length > 0) {
+      throw new ToolError(`The unmutated contract does not pass the audit, so no mutant is read against it:\n${report.problems.slice(0, 5).join('\n')}`);
+    }
+    relaxWarnings(tmp);
 
     const blockFile = path.join(tmp, 'Block.lean');
     fs.writeFileSync(blockFile, block);
