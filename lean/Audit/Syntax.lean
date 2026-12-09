@@ -3,13 +3,15 @@ import Lean
 /-! The syntax audit, read from Lean's own parser before anything is elaborated.
 
 A Lean source is read by two readers: Lean, and the model reading the SKILL.md block at runtime.
-They read one meaning only while the text adds no syntax and switches nothing, so each file is
-parsed against core Lean's parser tables (`Init`, nothing else) and every node it yields is
-checked against what this file admits, without elaborating a command. A term form `Init`
-registers keeps the meaning both readers already share; what can change a meaning or switch a
-check off is a syntax extension, an attribute, a modifier, an option, an `open` beyond its plain
-form, a quotation, or a tactic or helper form not yet reviewed, and each of those is closed here.
-A parse error is a problem as well: the parse is the reading this audit vouches for. -/
+This audit narrows what a source may write, so that what it writes reads the same to both: each
+file is parsed against core Lean's parser tables (`Init`, nothing else) and every node it yields
+is checked against what this file admits, without elaborating a command. Closed here: a syntax
+extension, an attribute, a modifier, an option, a term form `contextSwitchKinds` names, a
+quotation, a tactic or helper form not yet reviewed, an `open` beyond its plain form or of a
+namespace `openableNamespaces` does not name, a second or a multi-component `namespace`, and an
+`instance` of a class other than `Nonempty`. A name the text writes that means a declaration of
+the module's own is the environment audit's (`Audit.Check`, shadowing). A parse error is a
+problem as well: the parse is the reading this audit vouches for. -/
 
 open Lean
 
@@ -162,6 +164,8 @@ structure State where
   /-- Where a problem was already reported, so a node the shape checks named is not reported
       again by the walk. -/
   reported : Array String.Pos.Raw := #[]
+  /-- The `namespace` commands read so far. -/
+  namespaces : Nat := 0
 
 abbrev M := StateM State
 
@@ -199,12 +203,31 @@ partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Uni
     for a in args do walk ctx t a
   | _ => pure ()
 
+/-- The namespaces a plain `open` may name: the shared sections every block carries, and
+    `Classical`, which blocks open for a declaration. Opening any other namespace makes its members
+    readable bare, so a name the text writes can mean a member the runtime reader does not see. -/
+def openableNamespaces : List Name := [`Ground, `ToolGrounding, `Classical]
+
+/-- The namespaces a plain `open` names that `openableNamespaces` does not admit. -/
+def openedOutside (openSimple : Syntax) : Array Syntax :=
+  openSimple[0].getArgs.filter fun i => !openableNamespaces.contains i.getId
+
+/-- The head of a type as written: the function an application applies, through parentheses. -/
+partial def typeHead (stx : Syntax) : Syntax :=
+  if stx.isOfKind ``Parser.Term.app then typeHead stx[0]
+  else if stx.isOfKind ``Parser.Term.paren then typeHead stx[1]
+  else stx
+
 /-- The shape of one declaration: its kind and its modifiers. -/
 def declaration (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
   let mods := stx[0]
   let decl := stx[1]
   unless declarationKinds.contains decl.getKind do
     report ctx decl s!"`{decl.getKind}` is not a declaration a contract or its Theorems module uses — only {", ".intercalate (declarationKinds.map fun k => s!"`{k.getString!}`")}"
+  if decl.isOfKind ``Parser.Command.instance then
+    let head := typeHead decl[4][1][1]
+    unless head.isIdent && head.getId == `Nonempty do
+      report ctx decl s!"an `instance` of a class other than `Nonempty` changes what an operator or a function means wherever its type appears, while the runtime reader reads the meaning it knows — the only instance a contract or its Theorems module writes is a `Nonempty` witness (`deriving` covers structural equality and the like)"
   for m in mods.getArgs do
     if let some n := optional? m then
       unless modifierKinds.contains n.getKind do
@@ -221,13 +244,25 @@ def command (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
   else if k == ``Parser.Command.section then
     if written stx[0][3] then
       report ctx stx[0] "a `meta` section makes every declaration in it `meta`, which is not admitted on a declaration either — only `@[expose]`, `public` and `noncomputable` may open a section"
+  else if k == ``Parser.Command.namespace then
+    if (← get).namespaces > 0 then
+      report ctx stx "a second `namespace` — a contract or its Theorems module opens one namespace, so every name it declares is read in that one scope"
+    modify fun s => { s with namespaces := s.namespaces + 1 }
+    if stx[1].getId.getNumParts != 1 then
+      report ctx stx[1] s!"`namespace {stx[1].getId}` opens a nested namespace — a contract or its Theorems module opens one single-component namespace, so every name it declares is read in that one scope"
   else if k == ``Parser.Command.open then
-    unless stx[1].isOfKind ``Parser.Command.openSimple do
+    if stx[1].isOfKind ``Parser.Command.openSimple then
+      for i in openedOutside stx[1] do
+        report ctx i s!"`open {i.getId}` makes that namespace's members readable bare — only {", ".intercalate (openableNamespaces.map fun n => s!"`{n}`")} may be opened"
+    else
       report ctx stx[1] "only a plain `open N` is admitted — `renaming`, `hiding`, `only`, `scoped` and `export` forms change what a name means"
   else if k == ``Parser.Command.in then
     let lhs := stx[0]
     let rhs := stx[2]
-    unless lhs.isOfKind ``Parser.Command.open && lhs[1].isOfKind ``Parser.Command.openSimple do
+    if lhs.isOfKind ``Parser.Command.open && lhs[1].isOfKind ``Parser.Command.openSimple then
+      for i in openedOutside lhs[1] do
+        report ctx i s!"`open {i.getId}` makes that namespace's members readable bare — only {", ".intercalate (openableNamespaces.map fun n => s!"`{n}`")} may be opened"
+    else
       report ctx lhs s!"`{lhs.getKind}` before `in` is not admitted — only `open N in` may wrap a declaration; an option or any other command there changes what is checked or what a name means"
     if rhs.isOfKind ``Parser.Command.declaration then declaration ctx rhs
     else report ctx rhs "`… in` wraps one declaration"
@@ -267,6 +302,8 @@ def auditText (env : Environment) (role : Role) (path text : String) : IO (Array
       command ctx stx
       if commandKinds.contains stx.getKind then walk ctx t stx).run out).2
     if st.pos ≤ before then break
+  if out.namespaces == 0 then
+    out := { out with problems := out.problems.push { line := 1, message := "the file opens no `namespace` — a contract or its Theorems module declares its names in one single-component namespace" } }
   for m in log.toList do
     if m.severity == .error then
       let p : Problem := { line := m.pos.line, message := s!"Lean's parser rejects the text here: {← m.data.toString}" }

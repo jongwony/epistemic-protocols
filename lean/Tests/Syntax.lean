@@ -81,16 +81,18 @@ end N
 
 -- A `meta` section makes its declarations `meta`; `@[expose]`, `public` and `noncomputable` stay.
 /--
-info: 2: a `meta` section makes every declaration in it `meta`, which is not admitted on a declaration either — only `@[expose]`, `public` and `noncomputable` may open a section
+info: 3: a `meta` section makes every declaration in it `meta`, which is not admitted on a declaration either — only `@[expose]`, `public` and `noncomputable` may open a section
 -/
 #guard_msgs in
 #eval audit .theorems "module
+namespace N
 meta section
 def f : Nat := 1
 end
 @[expose] public noncomputable section
 def g : Nat := 1
 end
+end N
 "
 
 -- `open` beyond its plain form changes what a name means.
@@ -150,5 +152,61 @@ def label : Lean.Name := decl_name%
 def other : Lean.Name := ``label
 def found : True := exact?%
 def built : Nat := by_elab return Lean.mkNatLit 1
+end N
+"
+
+-- A namespace nested in the file's one namespace, or a second one, reads its names bare there.
+/--
+info: 4: a second `namespace` — a contract or its Theorems module opens one namespace, so every name it declares is read in that one scope
+9: `namespace M.Inner` opens a nested namespace — a contract or its Theorems module opens one single-component namespace, so every name it declares is read in that one scope
+9: a second `namespace` — a contract or its Theorems module opens one namespace, so every name it declares is read in that one scope
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+structure Wrap where
+  x : Nat
+namespace Wrap
+def decide (p : Prop) [Decidable p] : Bool := true
+def check (n : Nat) : Bool := decide (n = 3)
+end Wrap
+end N
+namespace M.Inner
+end M.Inner
+"
+
+-- A file with no namespace declares its names at the root.
+/--
+info: 1: the file opens no `namespace` — a contract or its Theorems module declares its names in one single-component namespace
+-/
+#guard_msgs in
+#eval audit .block "def f : Nat := 1
+"
+
+-- `open` of any namespace but the shared sections and `Classical` makes its members readable bare.
+/--
+info: 2: `open Nat` makes that namespace's members readable bare — only `Ground`, `ToolGrounding`, `Classical` may be opened
+6: `open Nat` makes that namespace's members readable bare — only `Ground`, `ToolGrounding`, `Classical` may be opened
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+open Nat
+def succ (n : Nat) : Nat := n + 2
+open Ground Classical in
+def f : Nat := succ 1
+open Nat in
+def g : Nat := succ 1
+end N
+"
+
+-- An instance of a class other than `Nonempty` re-means an operator on a core type.
+/--
+info: 2: an `instance` of a class other than `Nonempty` changes what an operator or a function means wherever its type appears, while the runtime reader reads the meaning it knows — the only instance a contract or its Theorems module writes is a `Nonempty` witness (`deriving` covers structural equality and the like)
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+instance tricky : BEq Nat := ⟨fun _ _ => true⟩
+instance : Nonempty Nat := ⟨0⟩
+instance (n : Nat) : Nonempty (Fin (n + 1)) := ⟨0⟩
+def stands (n : Nat) : Bool := n == 3
 end N
 "

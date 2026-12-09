@@ -1,4 +1,5 @@
 import Lean
+import Audit.Syntax
 
 /-! The lean-definition audit, read from the elaborated environment rather than from text.
 
@@ -146,15 +147,15 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
         problems := problems.push s!"`{c}` is a `dispatch` operation no contract declaration other than `grounding` names — a hand-off is wired into the transitions or the data that decide it"
   return problems
 
-/-- The namespaces blocks open, so a name there is read unqualified: the shared sections every
-    block opens, and `Classical`, which blocks open for a declaration (`open Classical in`). -/
-def openedNamespaces : List Name := [`Ground, `ToolGrounding, `Classical]
+/-- The namespaces a source may open, so a name there is read unqualified: the syntax audit
+    admits a plain `open` of these and no other (`Syntax.openableNamespaces`). -/
+def openedNamespaces : List Name := Syntax.openableNamespaces
 
 /-- The spellings a text can write for `n` unqualified: each suffix of `n` after a prefix that is
-    not itself a constant. Such a prefix is a namespace, which `namespace` or `open` opens, and
-    inside it the rest is written bare. A prefix that is a constant — a type, a structure, an
-    instance — makes `n` a dotted name, reached qualified or by dot notation, so no suffix past it
-    is written bare. -/
+    not itself a constant. Such a prefix is a namespace, and inside it the rest is written bare. A
+    prefix that is a constant — a type, a structure, an instance — makes `n` a dotted name, reached
+    qualified or by dot notation: the syntax audit admits one single-component `namespace` per
+    source and opens only `openedNamespaces`, so no source writes a name past such a prefix bare. -/
 def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
   let mut out := #[]
   let mut p := n.getPrefix
@@ -164,6 +165,30 @@ def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
     if p.isAnonymous then break
     p := p.getPrefix
   return out
+
+/-- The type a reducible alias stands for: unfold `T` through definitions while each unfolds to a
+    constant's application, stopping at the first constant that is not such a definition. -/
+partial def aliasHead (env : Environment) (t : Name) (fuel : Nat := 8) : Option Name := do
+  let some (.defnInfo d) := env.find? t | none
+  let rec strip : Expr → Expr
+    | .lam _ _ b _ => strip b
+    | e => e
+  let h ← (strip d.value).getAppFn.constName?
+  if fuel == 0 then return h
+  match env.find? h with
+  | some (.defnInfo _) => aliasHead env h (fuel - 1)
+  | _ => return h
+
+/-- A dotted declaration `T.m` where `T` is a definition standing for a type declared elsewhere
+    whose namespace already has `m`: dot notation on a value of `T` — which unfolds to that type —
+    then reads `T.m`, while the runtime reader reads the method the type already has. Returns the
+    aliased type and that method. -/
+def aliasMethod (env : Environment) (n : Name) : Option (Name × Name) := do
+  let .str t m := n | none
+  let h ← aliasHead env t
+  guard (moduleOf env h != moduleOf env n)
+  guard (env.contains (h ++ .mkSimple m))
+  return (h, h ++ .mkSimple m)
 
 /-- Shadowing, read from the environment: a declaration the module's author wrote takes a name the
     text can write unqualified, wherever it was declared — under the contract's namespace, a
@@ -181,6 +206,8 @@ def auditShadowing (module : Name) (owner : String) (decls : Array (Name × Cons
   for (n, _) in decls do
     unless ← authored n do continue
     let user := userName n
+    if let some (alias, m) := aliasMethod env user then
+      problems := problems.push s!"`{user}` shadows `{m}` — `{user.getPrefix}` is a reducible alias of `{alias}`, so dot notation on a value of that type reads the contract's `{user.getString!}` where the runtime reader reads `{m}`; rename it"
     for bare in bareNames env user do
       -- A `protected` declaration is never reached by its last component alone.
       if bare.getNumParts == 1 && isProtected env n then continue

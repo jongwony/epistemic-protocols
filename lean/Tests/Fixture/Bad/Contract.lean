@@ -32,6 +32,14 @@ def em (p : Prop) : Prop := p
 -- Dotted under a type, reached qualified or by dot notation: not a shadow of `MonadStateOf.set`.
 def Tag.set (t : Tag) (n : Nat) : Tag := { t with n }
 
+-- A method on an alias of a core type: dot notation `c.length` reads it, not `List.length`.
+abbrev Ctx := List Nat
+def Ctx.length (_ : Ctx) : Nat := 42
+
+-- A method on an alias whose type has no method of that name: nothing to shadow.
+abbrev Pair := Nat × Nat
+def Pair.total (p : Pair) : Nat := p.1 + p.2
+
 -- `protected`: never reached by its last component alone, so not a shadow of the core `id`.
 protected def id (n : Nat) : Nat := n
 
