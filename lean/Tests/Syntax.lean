@@ -7,7 +7,6 @@ import Audit.Syntax
 open Lean Audit.Syntax
 
 unsafe def audit (role : Role) (text : String) : IO Unit := do
-  enableInitializersExecution
   let env ← initEnv
   let problems ← auditText env role "<fixture>" text
   if problems.isEmpty then IO.println "accepted"
@@ -54,7 +53,7 @@ end N
 -- An option switched for one declaration, at the command and at the term.
 /--
 info: 3: `Lean.Parser.Command.set_option` before `in` is not admitted — only `open N in` may wrap a declaration; an option or any other command there changes what is checked or what a name means
-5: `Lean.Parser.Term.set_option` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
+5: `Lean.Parser.Term.set_option` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
 -/
 #guard_msgs in
 #eval audit .theorems "module
@@ -68,9 +67,9 @@ end N
 -- A file's contents, the declaration name, and a private name's mangled form are not read from
 -- the text as written.
 /--
-info: 2: `Lean.includeStr` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
-3: `Lean.Parser.Term.withDeclName` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
-4: `Lean.Parser.Term.privateDecl` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched
+info: 2: `Lean.includeStr` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+3: `Lean.Parser.Term.withDeclName` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+4: `Lean.Parser.Term.privateDecl` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
 -/
 #guard_msgs in
 #eval audit .block "namespace N
@@ -134,5 +133,22 @@ info: 1: a SKILL.md Lean block has no header — it is read standalone over core
 #eval audit .block "import Lean
 namespace N
 def f : Nat := 1
+end N
+"
+
+-- The declaration name and the names in scope give the same text a different value in a block's
+-- namespace than in the canonical one; a metaprogram or a library search computes its value.
+/--
+info: 2: `Lean.Parser.Term.declName` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+3: `Lean.Parser.Term.doubleQuotedName` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+4: `Lean.Parser.Syntax.exact?` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+5: `Lean.byElab` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def label : Lean.Name := decl_name%
+def other : Lean.Name := ``label
+def found : True := exact?%
+def built : Nat := by_elab return Lean.mkNatLit 1
 end N
 "

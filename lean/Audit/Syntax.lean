@@ -61,18 +61,21 @@ def modifierKinds : List Name := [
   ``Parser.Command.docComment, ``Parser.Command.private, ``Parser.Command.protected,
   ``Parser.Command.noncomputable, ``Parser.Command.public]
 
-/-- Term forms whose meaning neither reader takes from the text as written: they switch the
-    elaboration context for the term they wrap (an option, an opened namespace, `unsafe`, the
-    declaration name), name a private declaration by its mangled name, or read their value from a
-    file outside the text. -/
+/-- The term forms `Init` registers whose value is not read from the text as written: their
+    value depends on where they are elaborated (an option, an opened namespace, `unsafe`, the
+    declaration name, the names in scope, the library a search runs over), on a file outside the
+    text, or on a metaprogram they run. Every other term form `Init` registers keeps the meaning
+    both readers already share. -/
 def contextSwitchKinds : List Name := [
   ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe,
-  ``Parser.Term.withDeclName, ``Parser.Term.privateDecl, `Lean.includeStr]
+  ``Parser.Term.withDeclName, ``Parser.Term.declName, ``Parser.Term.privateDecl,
+  ``Parser.Term.doubleQuotedName, ``Parser.Term.leading_parser, ``Parser.Term.trailing_parser,
+  `Lean.includeStr, `Lean.byElab, `Lean.Parser.Syntax.exact?]
 
 /-- A quotation builds syntax for a metaprogram; a contract has none. -/
 def isQuotationKind (k : Name) : Bool :=
   match k with
-  | .str _ s => s.endsWith "quot" || s.endsWith "Quot"
+  | .str _ s => s.endsWith "quot" || s.endsWith "Quot" || s == "quotSeq"
   | _ => false
 
 /-- Every node kind outside `Init`'s `term` category that a contract or its Theorems module may
@@ -187,7 +190,7 @@ partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Uni
         return
     if t.terms.contains k then
       if contextSwitchKinds.contains k || isQuotationKind k then
-        report ctx stx s!"`{k}` switches the elaboration context, takes its meaning from outside the text, or quotes syntax for a metaprogram — a contract and its proofs are read from their own text in one context with nothing switched"
+        report ctx stx s!"`{k}` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched"
         return
     else if !t.allowed.contains k then
       unless ← reportedAt stx do
@@ -284,8 +287,13 @@ def auditFile (env : Environment) (role : Role) (path : String) : IO FileReport 
   let text ← IO.FS.readFile path
   return { path, problems := ← auditText env role path text, imports := ← importedModules path text }
 
-/-- Core Lean's environment: the parser tables both readers share. -/
-def initEnv : IO Environment :=
+/-- Core Lean's environment: the parser tables both readers share. It sets up what importing
+    `Init` with its extensions needs — the toolchain's library on the search path (kept after the
+    caller's own entries) and initializer execution — so a caller, a dependent package's
+    executable included, calls it directly. -/
+unsafe def initEnv : IO Environment := do
+  initSearchPath (← findSysroot) (← searchPathRef.get)
+  enableInitializersExecution
   importModules #[{ module := `Init }] {} (loadExts := true)
 
 end Audit.Syntax

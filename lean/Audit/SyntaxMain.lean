@@ -9,8 +9,6 @@ import Audit.Syntax
 open Lean Audit.Syntax
 
 unsafe def main (args : List String) : IO UInt32 := do
-  initSearchPath (← findSysroot)
-  enableInitializersExecution
   let env ← initEnv
   let mut reports : Array FileReport := #[]
   for arg in args do
