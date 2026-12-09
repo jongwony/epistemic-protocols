@@ -18,6 +18,12 @@ Narrow the carrier only as far as the obligation requires. Preserve independentl
 
 Keep the substantive answer runtime-bound. An explicit withdrawal, deferral, or inability-to-assess path may preserve state or termination obligations without deciding the judgment on the user's behalf.
 
+## Unobserved Failure Cases (Architectural)
+
+When a failure case is proposed for a condition with no observed failure, establish from the evidence whether the condition lies within the declared input domain of what the obligation governs and what fails if it occurs, preserving any limitation the evidence leaves rather than simulating a result.
+
+Where the domain includes it, the step is determinate: derive the repair from the obligation across that domain. Where the specification does not settle whether the domain includes it, the step is indeterminate: narrowing the domain or extending the specification to it is a judgment that stays with its holder.
+
 ## Cases in Place of a Judgment (Architectural)
 
 Inspect a growing chain of cases when each answers a problem created by the preceding addition rather than by the original subject. Determine whether the first step tried to compute what the contract leaves to judgment.
