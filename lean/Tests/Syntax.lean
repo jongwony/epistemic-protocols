@@ -1,0 +1,109 @@
+import Audit.Syntax
+
+/-! The syntax audit run against source texts written inline, so no rejected text is itself
+    compiled: each one breaks a rule the audit applies before elaboration, and one is accepted.
+    `lake test` builds this library; a report that drifts from the expected text fails it. -/
+
+open Lean Audit.Syntax
+
+unsafe def audit (role : Role) (text : String) : IO Unit := do
+  enableInitializersExecution
+  let env ← initEnv
+  let problems ← auditText env role "<fixture>" text
+  if problems.isEmpty then IO.println "accepted"
+  for p in problems do IO.println s!"{p.line}: {p.message}"
+
+/-- info: accepted -/
+#guard_msgs in
+#eval audit .block "/-! A contract. -/
+namespace Ok
+inductive Origin
+  | person
+  | assistant
+  deriving DecidableEq
+/-- Judge the origin of a turn. -/
+axiom originOf : Nat → Origin
+open Classical in
+def stands (held : Bool) (n : Nat) : Bool := !held || decide (originOf n = .person)
+end Ok
+"
+
+-- A notation re-means `||` for Lean, not for the runtime reader.
+/--
+info: 2: the command `Lean.Parser.Command.mixfix` is not admitted — a notation, macro, syntax, attribute or option command changes what the text means to Lean but not to the runtime reader; a contract and its Theorems module use only `moduleDoc`, `namespace`, `section`, `end`, `open`, `variable`, `declaration`, `in`
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+local infixl:30 \" orElse \" => and
+def stands (held ok : Bool) : Bool := !held orElse ok
+end N
+"
+
+-- A char literal does not hide what follows it from the parser, as it did from a text scan.
+/--
+info: 3: the command `Lean.Parser.Command.macro_rules` is not admitted — a notation, macro, syntax, attribute or option command changes what the text means to Lean but not to the runtime reader; a contract and its Theorems module use only `moduleDoc`, `namespace`, `section`, `end`, `open`, `variable`, `declaration`, `in`
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def quoteChar : Char := '\"'
+local macro_rules | `($a || $b) => `($a && $b)
+def closeQuote : String := \"\"
+end N
+"
+
+-- An option switched for one declaration, at the command and at the term.
+/--
+info: 3: `Lean.Parser.Command.set_option` before `in` is not admitted — only `open N in` may wrap a declaration; an option or any other command there changes what is checked or what a name means
+5: `Lean.Parser.Term.set_option` switches the elaboration context or quotes syntax for a metaprogram — a contract and its proofs are read in one context with nothing switched
+-/
+#guard_msgs in
+#eval audit .theorems "module
+namespace N
+set_option debug.skipKernelTC true in
+theorem t : True := trivial
+def f (b : Bool) : Bool := set_option pp.all true in b
+end N
+"
+
+-- `open` beyond its plain form changes what a name means.
+/--
+info: 2: only a plain `open N` is admitted — `renaming`, `hiding`, `only`, `scoped` and `export` forms change what a name means
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+open Nat renaming add → plus
+end N
+"
+
+-- An attribute changes what a declaration means or how it is used.
+/--
+info: 2: the modifier `Lean.Parser.Term.attributes` is not admitted — an attribute, `unsafe`, `partial` or `nonrec` changes what the declaration means or what is checked; only a doc comment, `private`, `protected`, `public` and `noncomputable` are
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+@[simp] def f : Nat := 1
+end N
+"
+
+-- A tactic configuration item: `decide +kernel` leaves the check to the kernel alone.
+/--
+info: 4: `Lean.Parser.Tactic.configItem` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it
+-/
+#guard_msgs in
+#eval audit .theorems "module
+public import Contract.N
+namespace N
+theorem t : 1 = 1 := by decide +kernel
+end N
+"
+
+-- A block is read standalone over core Lean: it imports nothing.
+/--
+info: 1: a SKILL.md Lean block has no header — it is read standalone over core Lean, and its module header is generated
+-/
+#guard_msgs in
+#eval audit .block "import Lean
+namespace N
+def f : Nat := 1
+end N
+"

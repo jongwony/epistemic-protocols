@@ -1,0 +1,273 @@
+import Lean
+
+/-! The syntax audit, read from Lean's own parser before anything is elaborated.
+
+A Lean source is read by two readers: Lean, and the model reading the SKILL.md block at runtime.
+They read one meaning only while the text adds no syntax and switches nothing, so each file is
+parsed against core Lean's parser tables (`Init`, nothing else) and every node it yields is
+checked against what this file admits, without elaborating a command. A term form `Init`
+registers keeps the meaning both readers already share; what can change a meaning or switch a
+check off is a syntax extension, an attribute, a modifier, an option, an `open` beyond its plain
+form, a quotation, or a tactic or helper form not yet reviewed, and each of those is closed here.
+A parse error is a problem as well: the parse is the reading this audit vouches for. -/
+
+open Lean
+
+namespace Audit.Syntax
+
+/-- Which file is read: a SKILL.md Lean block as the runtime reader loads it (no header), a
+    canonical shared module (`module` header, no imports), or a Theorems module (`module` header
+    and imports, which the static check names). -/
+inductive Role
+  | block
+  | shared
+  | theorems
+  deriving BEq, Inhabited, Repr
+
+def Role.ofString? : String → Option Role
+  | "block" => some .block
+  | "shared" => some .shared
+  | "theorems" => some .theorems
+  | _ => none
+
+structure Problem where
+  line : Nat
+  message : String
+  deriving ToJson, FromJson, Inhabited, BEq
+
+structure FileReport where
+  path : String
+  problems : Array Problem := #[]
+  deriving ToJson, FromJson, Inhabited
+
+/-- The commands a contract or its Theorems module is made of. -/
+def commandKinds : List Name := [
+  ``Parser.Command.moduleDoc, ``Parser.Command.namespace, ``Parser.Command.section,
+  ``Parser.Command.end, ``Parser.Command.open, ``Parser.Command.variable,
+  ``Parser.Command.declaration, ``Parser.Command.in]
+
+/-- The declarations a `declaration` command may carry. `opaque` stays for a judgment in a block
+    that has not taken the `axiom` form. -/
+def declarationKinds : List Name := [
+  ``Parser.Command.definition, ``Parser.Command.theorem, ``Parser.Command.abbrev,
+  ``Parser.Command.axiom, ``Parser.Command.inductive, ``Parser.Command.structure,
+  ``Parser.Command.instance, ``Parser.Command.opaque]
+
+/-- The declaration modifiers that change no meaning and switch no check off. -/
+def modifierKinds : List Name := [
+  ``Parser.Command.docComment, ``Parser.Command.private, ``Parser.Command.protected,
+  ``Parser.Command.noncomputable, ``Parser.Command.public]
+
+/-- Term forms that switch the elaboration context for the term they wrap. -/
+def contextSwitchKinds : List Name := [
+  ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe]
+
+/-- A quotation builds syntax for a metaprogram; a contract has none. -/
+def isQuotationKind (k : Name) : Bool :=
+  match k with
+  | .str _ s => s.endsWith "quot" || s.endsWith "Quot"
+  | _ => false
+
+/-- Every node kind outside `Init`'s `term` category that a contract or its Theorems module may
+    contain: the pieces of the commands and declarations above, binders, match and structure
+    instance pieces, and the tactics the Theorems modules use with their own pieces. A kind
+    enters this list only once it is checked to add no syntax, switch no option and change no
+    meaning; a tactic configuration item (`decide +kernel`) is not one. -/
+def allowedKinds : List Name := [
+  -- commands and their pieces
+  ``Parser.Command.abbrev, ``Parser.Command.axiom, ``Parser.Command.ctor,
+  ``Parser.Command.declId, ``Parser.Command.declModifiers, ``Parser.Command.declSig,
+  ``Parser.Command.declValEqns, ``Parser.Command.declValSimple, ``Parser.Command.declaration,
+  ``Parser.Command.definition, ``Parser.Command.derivingClass, ``Parser.Command.docComment,
+  ``Parser.Command.end, ``Parser.Command.extends, ``Parser.Command.in,
+  ``Parser.Command.inductive, ``Parser.Command.instance, ``Parser.Command.moduleDoc,
+  ``Parser.Command.namespace, ``Parser.Command.open, ``Parser.Command.openSimple,
+  ``Parser.Command.optDeclSig, ``Parser.Command.optDeriving, ``Parser.Command.private,
+  ``Parser.Command.protected, ``Parser.Command.noncomputable, ``Parser.Command.public,
+  ``Parser.Command.opaque, ``Parser.Command.section, ``Parser.Command.sectionHeader,
+  ``Parser.Command.structFields, ``Parser.Command.structParent,
+  ``Parser.Command.structSimpleBinder, ``Parser.Command.structure,
+  ``Parser.Command.structureTk, ``Parser.Command.theorem, ``Parser.Command.variable,
+  -- term pieces: binders, match, let, structure instances
+  ``Parser.Term.attrKind, ``Parser.Term.basicFun, ``Parser.Term.ellipsis,
+  ``Parser.Term.explicitBinder, ``Parser.Term.fromTerm, ``Parser.Term.hygienicLParen,
+  ``Parser.Term.implicitBinder, ``Parser.Term.instBinder, ``Parser.Term.strictImplicitBinder,
+  ``Parser.Term.letConfig, ``Parser.Term.letDecl,
+  ``Parser.Term.letId, ``Parser.Term.letIdDecl, ``Parser.Term.letPatDecl,
+  ``Parser.Term.matchAlt, ``Parser.Term.matchAlts, ``Parser.Term.matchAltsWhereDecls,
+  ``Parser.Term.matchDiscr, ``Parser.Term.namedArgument, ``Parser.Term.optEllipsis,
+  ``Parser.Term.structInstField, ``Parser.Term.structInstFieldDef,
+  ``Parser.Term.structInstFields, ``Parser.Term.structInstLVal, ``Parser.Term.sufficesDecl,
+  ``Parser.Term.typeSpec, ``Parser.Termination.suffix,
+  `Lean.binderIdent, `Lean.bracketedExplicitBinders, `Lean.explicitBinders,
+  `Lean.unbracketedExplicitBinders, `Lean.«binderPred∈_», `Lean.cdot, `Lean.cdotTk,
+  -- tactics and their pieces
+  ``Parser.Tactic.allGoals, ``Parser.Tactic.assumption, ``Parser.Tactic.cases,
+  ``Parser.Tactic.constructor, ``Parser.Tactic.decide, ``Parser.Tactic.elimTarget,
+  ``Parser.Tactic.exact, ``Parser.Tactic.first, ``Parser.Tactic.induction,
+  ``Parser.Tactic.inductionAlt, ``Parser.Tactic.inductionAltLHS, ``Parser.Tactic.inductionAlts,
+  ``Parser.Tactic.intro, ``Parser.Tactic.location, ``Parser.Tactic.locationHyp,
+  ``Parser.Tactic.obtain, ``Parser.Tactic.omega, ``Parser.Tactic.optConfig,
+  ``Parser.Tactic.paren, ``Parser.Tactic.rcases, `Lean.Parser.Tactic.rcasesPat.clear,
+  `Lean.Parser.Tactic.rcasesPat.ignore, `Lean.Parser.Tactic.rcasesPat.one,
+  `Lean.Parser.Tactic.rcasesPat.paren, `Lean.Parser.Tactic.rcasesPat.tuple,
+  ``Parser.Tactic.rcasesPatLo, ``Parser.Tactic.rcasesPatMed, ``Parser.Tactic.refine,
+  ``Parser.Tactic.renameI, ``Parser.Tactic.«repeat'», ``Parser.Tactic.rintro,
+  `Lean.Parser.Tactic.rintroPat.one, ``Parser.Tactic.rwRule, ``Parser.Tactic.rwRuleSeq,
+  ``Parser.Tactic.rwSeq, ``Parser.Tactic.simp, ``Parser.Tactic.simpAll,
+  ``Parser.Tactic.simpArgs, ``Parser.Tactic.simpLemma, ``Parser.Tactic.simpPre,
+  ``Parser.Tactic.simpa, ``Parser.Tactic.simpaArgsRest, ``Parser.Tactic.split,
+  ``Parser.Tactic.subst, `Lean.Parser.Tactic.tacticHave__, `Lean.Parser.Tactic.tacticLet__,
+  `Lean.Parser.Tactic.tacticRfl, ``Parser.Tactic.tacticSeq, ``Parser.Tactic.tacticSeq1Indented,
+  `Lean.Parser.Tactic.tacticSuffices_, ``Parser.Tactic.unfold,
+  `Lean.Parser.Tactic.«tacticNext_=>_», `Lean.Parser.Tactic.«tactic_<;>_»,
+  `«tacticBy_cases_:_»,
+  -- atoms' carriers and literals
+  `char, `fieldIdx, `group, `hygieneInfo, `null, `num, `str]
+
+/-- What `Init`'s parser tables say about a node kind. -/
+structure Tables where
+  terms : NameSet
+  allowed : NameSet
+
+def tables (env : Environment) : Except String Tables := do
+  let cats := (Parser.parserExtension.getState env).categories
+  let some termCat := cats.find? `term | throw "the `term` parser category is missing"
+  let terms := termCat.kinds.foldl (init := {}) fun acc k _ => acc.insert k
+  return { terms, allowed := allowedKinds.foldl (·.insert ·) {} }
+
+/-- A node that is not empty: an optional piece the text actually wrote. -/
+def written (stx : Syntax) : Bool :=
+  match stx with
+  | .node _ k args => k != nullKind || !args.isEmpty
+  | .missing => false
+  | _ => true
+
+/-- The node an optional piece holds, when the text wrote one. -/
+def optional? (stx : Syntax) : Option Syntax :=
+  if stx.isOfKind nullKind then stx.getArgs[0]? else some stx
+
+structure State where
+  problems : Array Problem := #[]
+  /-- Where a problem was already reported, so a node the shape checks named is not reported
+      again by the walk. -/
+  reported : Array String.Pos.Raw := #[]
+
+abbrev M := StateM State
+
+def report (ctx : Parser.InputContext) (stx : Syntax) (msg : String) : M Unit := do
+  let line := (ctx.fileMap.toPosition (stx.getPos?.getD 0)).line
+  let p : Problem := { line, message := msg }
+  unless (← get).problems.contains p do
+    modify fun s => { s with problems := s.problems.push p,
+                             reported := s.reported.push (stx.getPos?.getD 0) }
+
+/-- Whether a problem was already reported where `stx` starts. -/
+def reportedAt (stx : Syntax) : M Bool :=
+  return (← get).reported.contains (stx.getPos?.getD 0)
+
+/-- Every node under `stx`: a term form `Init` registers is admitted unless it switches the
+    elaboration context or quotes syntax; any other node kind must be one `allowedKinds` names. -/
+partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Unit := do
+  match stx with
+  | .node _ k args =>
+    if k == choiceKind then
+      report ctx stx "the text parses more than one way here, so this audit cannot vouch for the reading Lean takes — write it so it parses one way"
+      return
+    if k == ``Parser.Term.attrKind then
+      if args.any written then
+        report ctx stx "`scoped` or `local` here registers an extension the runtime reader does not see — declare it plainly"
+        return
+    if t.terms.contains k then
+      if contextSwitchKinds.contains k || isQuotationKind k then
+        report ctx stx s!"`{k}` switches the elaboration context or quotes syntax for a metaprogram — a contract and its proofs are read in one context with nothing switched"
+        return
+    else if !t.allowed.contains k then
+      unless ← reportedAt stx do
+        report ctx stx s!"`{k}` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it"
+      return
+    for a in args do walk ctx t a
+  | _ => pure ()
+
+/-- The shape of one declaration: its kind and its modifiers. -/
+def declaration (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
+  let mods := stx[0]
+  let decl := stx[1]
+  unless declarationKinds.contains decl.getKind do
+    report ctx decl s!"`{decl.getKind}` is not a declaration a contract or its Theorems module uses — only {", ".intercalate (declarationKinds.map fun k => s!"`{k.getString!}`")}"
+  for m in mods.getArgs do
+    if let some n := optional? m then
+      unless modifierKinds.contains n.getKind do
+        report ctx n s!"the modifier `{n.getKind}` is not admitted — an attribute, `unsafe`, `partial` or `nonrec` changes what the declaration means or what is checked; only a doc comment, `private`, `protected`, `public` and `noncomputable` are"
+
+/-- One top-level command: its kind, and the shape `in` and `open` must keep. -/
+def command (ctx : Parser.InputContext) (stx : Syntax) : M Unit := do
+  let k := stx.getKind
+  unless commandKinds.contains k do
+    report ctx stx s!"the command `{k}` is not admitted — a notation, macro, syntax, attribute or option command changes what the text means to Lean but not to the runtime reader; a contract and its Theorems module use only {", ".intercalate (commandKinds.map fun k => s!"`{k.getString!}`")}"
+    return
+  if k == ``Parser.Command.declaration then
+    declaration ctx stx
+  else if k == ``Parser.Command.open then
+    unless stx[1].isOfKind ``Parser.Command.openSimple do
+      report ctx stx[1] "only a plain `open N` is admitted — `renaming`, `hiding`, `only`, `scoped` and `export` forms change what a name means"
+  else if k == ``Parser.Command.in then
+    let lhs := stx[0]
+    let rhs := stx[2]
+    unless lhs.isOfKind ``Parser.Command.open && lhs[1].isOfKind ``Parser.Command.openSimple do
+      report ctx lhs s!"`{lhs.getKind}` before `in` is not admitted — only `open N in` may wrap a declaration; an option or any other command there changes what is checked or what a name means"
+    if rhs.isOfKind ``Parser.Command.declaration then declaration ctx rhs
+    else report ctx rhs "`… in` wraps one declaration"
+
+/-- The header each role allows. -/
+def header (ctx : Parser.InputContext) (role : Role) (stx : Syntax) : M Unit := do
+  let isModule := written stx[0]
+  let isPrelude := written stx[1]
+  let imports := written stx[2]
+  if isPrelude then report ctx stx "`prelude` drops `Init` — a contract and its proofs are read over core Lean"
+  match role with
+  | .block =>
+    if isModule || imports then
+      report ctx stx "a SKILL.md Lean block has no header — it is read standalone over core Lean, and its module header is generated"
+  | .shared =>
+    if !isModule then report ctx stx "a canonical shared module opens with `module`"
+    if imports then report ctx stx "a canonical shared module imports nothing — every block carries it verbatim over core Lean"
+  | .theorems =>
+    if !isModule then report ctx stx "a Theorems module opens with `module`"
+
+/-- Parse `text` against `env`'s parser tables, command by command, and report what is not
+    admitted. Nothing is elaborated. -/
+def auditText (env : Environment) (role : Role) (path text : String) : IO (Array Problem) := do
+  let t ← IO.ofExcept (tables env)
+  let ctx := Parser.mkInputContext text path
+  let (hdr, state, messages) ← Parser.parseHeader ctx
+  let mut st := state
+  let mut log := messages
+  let mut out : State := {}
+  out := ((header ctx role hdr.raw).run out).2
+  repeat
+    let before := st.pos
+    let (stx, st', log') := Parser.parseCommand ctx { env, options := {} } st log
+    st := st'; log := log'
+    if stx.isOfKind ``Parser.Command.eoi then break
+    out := ((do
+      command ctx stx
+      if commandKinds.contains stx.getKind then walk ctx t stx).run out).2
+    if st.pos ≤ before then break
+  for m in log.toList do
+    if m.severity == .error then
+      let p : Problem := { line := m.pos.line, message := s!"Lean's parser rejects the text here: {← m.data.toString}" }
+      out := { out with problems := out.problems.push p }
+  if st.recovering && !log.hasErrors then
+    out := { out with problems := out.problems.push { line := 0, message := "Lean's parser ended in recovery — the text does not parse as written" } }
+  return out.problems.qsort (fun a b => a.line < b.line)
+
+/-- Audit the file at `path` in `role`. -/
+def auditFile (env : Environment) (role : Role) (path : String) : IO FileReport := do
+  return { path, problems := ← auditText env role path (← IO.FS.readFile path) }
+
+/-- Core Lean's environment: the parser tables both readers share. -/
+def initEnv : IO Environment :=
+  importModules #[{ module := `Init }] {} (loadExts := true)
+
+end Audit.Syntax

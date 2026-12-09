@@ -215,6 +215,8 @@ describe('lean bridge: lean-definition', () => {
         ['@[implemented_by id] def mutation_impl (n : Nat) : Nat := n\ntheorem mutation_native : False := by native_decide', '`native_decide`'],
         ['unsafe def mutation_unsafe : Nat := 0', '`unsafe`'],
         ['set_option debug.skipKernelTC true in\ntheorem mutation_skip : True := trivial', 'a `debug.` option'],
+        // A char literal's quote opens no string, so it hides nothing that follows it.
+        ['private def mutationQuote : Char := \'"\'\nset_option debug.skipKernelTC true in\ntheorem mutation_hidden : True := trivial\nprivate def mutationClose : String := ""', 'a `debug.` option'],
       ];
       for (const [text, needle] of escapes) {
         write(theoremsRelative, beforeEnd(text));
@@ -259,7 +261,7 @@ describe('lean bridge: lean-definition', () => {
 
   it('reads guarantees, judgments, and axioms from elaboration, not from text', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
     withCopy(({ write, restore, failures, verdict }) => {
-      write(target, withBlock(`${block}\n@[simp] theorem mutation_inline : True := trivial`));
+      write(target, withBlock(`${block}\ntheorem mutation_inline : True := trivial`));
       expectSome(failures(), `\`theorem mutation_inline\` is proved in \`Contract.${ns}\``);
       restore();
 
@@ -274,7 +276,7 @@ describe('lean bridge: lean-definition', () => {
 
       // Two commands on one line escape any line-anchored pattern; the
       // environment still holds the axiom.
-      write(theoremsRelative, beforeEnd('example : True := trivial axiom mutationSneaky : False'));
+      write(theoremsRelative, beforeEnd('private theorem mutation_first : True := trivial axiom mutationSneaky : False'));
       expectSome(failures(), `\`axiom ${ns}.mutationSneaky\` is declared in \`EpistemicProtocols.${ns}.Theorems\``);
       restore();
 
@@ -327,6 +329,41 @@ describe('lean bridge: lean-definition', () => {
       expectSome(messages, `\`${ns}.grounding .converge\` is annotated \`ToolGrounding.Annot.sense\``);
       expectSome(messages, `the description of \`${ns}.Op.converge\` opens with \`TextPresent\``);
       expectSome(messages, `\`${ns}.Op.${other[1]}\` is a \`dispatch\` operation no contract declaration other than \`grounding\` names`);
+    });
+  });
+
+  // Two readers, one text: Lean and the runtime reader read the block alike only
+  // while it adds no syntax and takes no name the reader knows as another.
+  it('reads the block with Lean\'s parser before elaboration, and rejects a contract name that shadows a core one', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    const endBlock = block.lastIndexOf(`\nend ${ns}`);
+    const inBlock = (text) => withBlock(`${block.slice(0, endBlock)}\n${text}\n${block.slice(endBlock)}`);
+    withCopy(({ write, restore, failures }) => {
+      write(target, inBlock('local infixl:30 " orElse " => and'));
+      expectSome(failures(), 'the command `Lean.Parser.Command.mixfix` is not admitted');
+      restore();
+
+      write(target, inBlock('def decide (p : Prop) [Decidable p] : Bool := true'));
+      expectSome(failures(), `\`${ns}.decide\` shadows \`Decidable.decide\``);
+      restore();
+    });
+  });
+
+  // The kernel replay catches what a build admitted with its check switched off
+  // outside the Lean source. The driver is called past the syntax audit, which
+  // rejects the configuration item this forgery needs.
+  it('replays every built module in Lean\'s kernel', { skip: !elaborated && 'no Lean toolchain reachable' }, () => {
+    withCopy(({ root, write, read }) => {
+      write('lakefile.toml', read('lakefile.toml').replace('globs = ["EpistemicProtocols.+"]', 'globs = ["EpistemicProtocols.+"]\nmoreLeanArgs = ["-Ddebug.skipKernelTC=true"]'));
+      write(theoremsRelative, beforeEnd('private theorem mutation_forged : False := by decide +kernel\ntheorem mutation_forged_guarantee (o : Op) : o ≠ o := mutation_forged.elim'));
+      const leanContract = require(path.join(root, 'scripts/static-checks/lean-contract.js'));
+      const lake = leanContract.resolveLeanTool('lake', 'LAKE', root);
+      const registry = require(path.join(root, 'scripts/load-protocols.js'));
+      const listed = leanContract.enrollment(root, registry, registry.discoverPlugins({ projectRoot: root }));
+      const blocks = leanContract.leanBlocksFrom(root, [...registry.protocolFiles({ projectRoot: root }), ...listed.files]);
+      const result = leanContract.check(root, blocks, lake, { syntaxAudited: true });
+      assert.equal(result.build.status, 0, 'precondition: the build admits the forgery');
+      assert.notEqual(result.replay.status, 0, 'the kernel replay rejects it');
+      assert.equal(result.replay.rejected, `EpistemicProtocols.${ns}.Theorems`);
     });
   });
 });

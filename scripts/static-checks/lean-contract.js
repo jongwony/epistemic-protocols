@@ -17,7 +17,9 @@
  *                    `EpistemicProtocols.ToolGrounding`).
  *
  * One driver runs the whole path, locally, in the static checks, and in CI:
- *   generate → `lake build --wfail` → `lake lint` (prints `AUDIT {json}`).
+ *   `lake exe syntax-audit` (prints `SYNTAX {json}`) → generate →
+ *   `lake build --wfail` → `lake lint` (prints `AUDIT {json}`) →
+ *   `lake env leanchecker` over every built contract and Theorems module.
  *
  * Run: node scripts/static-checks/lean-contract.js generate [root]
  *      node scripts/static-checks/lean-contract.js check [root]
@@ -287,16 +289,93 @@ function run(bin, args, root) {
 
 const diagnostics = (output) => output.split('\n').filter((line) => /(?:^|\s)(error|warning):/.test(line));
 
-// The driver: generate the contracts, build the package with warnings as
-// errors, and run the audit. Returns what each stage produced; the caller
-// judges it. `audit` is the list of per-unit reports, or null when the audit
-// did not run or printed no readout; `auditError` says why a printed readout
-// did not parse.
-function check(root, blocks, lake) {
+// The Lean sources the syntax audit reads, each with its role: every block as
+// extracted (written to a scratch file, read as the runtime reader loads it),
+// the Theorems module of each block that has one, and the canonical shared
+// modules with their Theorems modules. `line` maps a reported line back to the
+// file a reader opens.
+function syntaxSources(root, blocks, dir) {
+  const sources = [];
+  for (const [i, { relPath, block }] of blocks.entries()) {
+    const file = path.join(dir, `block-${i}.lean`);
+    fs.writeFileSync(file, block);
+    const full = path.join(root, relPath);
+    const at = fs.existsSync(full) ? fs.readFileSync(full, 'utf8').indexOf(block) : -1;
+    const offset = at === -1 ? 0 : fs.readFileSync(full, 'utf8').slice(0, at).split('\n').length - 1;
+    sources.push({ role: 'block', file, relPath, offset });
+    const ns = blockNamespace(block);
+    const theorems = ns && theoremsModulePath(ns);
+    if (theorems && fs.existsSync(path.join(root, theorems))) {
+      sources.push({ role: 'theorems', file: path.join(root, theorems), relPath: theorems, offset: 0, of: relPath });
+    }
+  }
+  for (const [rel, role] of [[CANONICAL_GROUND, 'shared'], [GROUND_THEOREMS, 'theorems'], [CANONICAL_TOOL_GROUNDING, 'shared'], [TOOL_GROUNDING_THEOREMS, 'theorems']]) {
+    if (fs.existsSync(path.join(root, rel))) sources.push({ role, file: path.join(root, rel), relPath: rel, offset: 0 });
+  }
+  return sources;
+}
+
+// The syntax audit (`lake exe syntax-audit`): Lean's own parser reads each
+// source against core Lean's tables before anything is elaborated. Returns
+// { status, output, problems: [{ relPath, of, message }], error }; `problems`
+// is null when the audit printed no readout, and `error` says why a printed
+// readout did not parse.
+function syntax(root, blocks, lake) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-syntax-'));
+  try {
+    const sources = syntaxSources(root, blocks, dir);
+    const audit = run(lake, ['exe', 'syntax-audit', ...sources.map((s) => `${s.role}=${s.file}`)], root);
+    const result = { status: audit.status, output: audit.output, problems: null, error: null };
+    const line = /^SYNTAX (\[.*\])$/m.exec(audit.output);
+    if (!line) return result;
+    let reports;
+    try {
+      reports = JSON.parse(line[1]);
+    } catch (e) {
+      result.error = e.message;
+      return result;
+    }
+    result.problems = [];
+    for (const [i, report] of reports.entries()) {
+      const source = sources[i];
+      for (const { line: at, message } of report.problems) {
+        result.problems.push({ relPath: source.relPath, of: source.of, message: `line ${at + source.offset}: ${message}` });
+      }
+    }
+    return result;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The modules Lean's kernel replays after the build: every unit's contract
+// and Theorems module, and the shared sections with theirs.
+function replayModules(plan) {
+  return [
+    'EpistemicProtocols.Ground', 'EpistemicProtocols.Ground.Theorems',
+    'EpistemicProtocols.ToolGrounding', 'EpistemicProtocols.ToolGrounding.Theorems',
+    ...plan.units.flatMap((u) => [`Contract.${u.ns}`, `EpistemicProtocols.${u.ns}.Theorems`]),
+  ];
+}
+
+// The driver: run the syntax audit (unless the caller already has), generate
+// the contracts, build the package with warnings as errors, run the audit, and
+// have Lean's kernel replay every built module (`leanchecker`), which checks
+// each declaration again whatever options the build ran under. Returns what
+// each stage produced; the caller judges it. `audit` is the list of per-unit
+// reports, or null when the audit did not run or printed no readout;
+// `auditError` says why a printed readout did not parse. A stage that did not
+// run is null.
+function check(root, blocks, lake, { syntaxAudited = false } = {}) {
   const plan = planContracts(root, blocks);
+  const result = { plan, syntax: null, build: null, lint: null, audit: null, replay: null };
+  if (!syntaxAudited) {
+    result.syntax = syntax(root, blocks, lake);
+    if (result.syntax.status !== 0) return result;
+  }
   writeContracts(root, plan);
   const build = run(lake, ['build', '--wfail'], root);
-  const result = { plan, build: { status: build.status, diagnostics: diagnostics(build.output), output: build.output }, lint: null, audit: null };
+  result.build = { status: build.status, diagnostics: diagnostics(build.output), output: build.output };
   if (build.status !== 0) return result;
   const lint = run(lake, ['lint', '--', ...plan.units.map((u) => u.ns)], root);
   result.lint = { status: lint.status, output: lint.output };
@@ -308,6 +387,10 @@ function check(root, blocks, lake) {
       result.auditError = e.message;
     }
   }
+  const modules = replayModules(plan);
+  const replay = run(lake, ['env', 'leanchecker', ...modules], root);
+  const rejected = /leanchecker found a problem in (\S+)/.exec(replay.output);
+  result.replay = { status: replay.status, output: replay.output, modules, rejected: rejected ? rejected[1] : null };
   return result;
 }
 
@@ -330,8 +413,10 @@ module.exports = {
   groundSpan,
   leanBlocksFrom,
   planContracts,
+  replayModules,
   resolveLeanTool,
   run,
+  syntax,
   theoremsModulePath,
   toolGroundingSpan,
   utilityEnrollment,
@@ -372,11 +457,17 @@ if (require.main === module) {
       process.exit(2);
     }
     const result = check(root, blocks, lake);
+    if (result.syntax && result.syntax.status !== 0) {
+      for (const { relPath, message } of result.syntax.problems || []) console.error(`${relPath}: ${message}`);
+      if (!result.syntax.problems) process.stdout.write(result.syntax.output);
+      process.exit(1);
+    }
     if (result.build.status !== 0) {
       process.stdout.write(result.build.output);
       process.exit(1);
     }
     process.stdout.write(result.lint.output);
-    process.exit(result.lint.status === 0 && result.audit ? 0 : 1);
+    if (result.replay.status !== 0) process.stderr.write(result.replay.output);
+    process.exit(result.lint.status === 0 && result.audit && result.replay.status === 0 ? 0 : 1);
   }
 }

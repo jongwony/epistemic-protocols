@@ -21,11 +21,20 @@ name = "EpistemicProtocols"
 srcDir = "lean"
 globs = ["EpistemicProtocols.+"]
 
-# The lean-definition audit, read from the elaborated environment.
+# The lean-definition audit, read from the elaborated environment, and the
+# syntax audit, read from Lean's parser before any elaboration.
 [[lean_lib]]
 name = "Audit"
 srcDir = "lean"
-roots = ["Audit.Check"]
+roots = ["Audit.Check", "Audit.Syntax"]
+
+# The syntax audit: parses each Lean source with core Lean's parser tables,
+# without elaborating it, and prints `SYNTAX {json}`.
+[[lean_exe]]
+name = "syntax-audit"
+srcDir = "lean"
+root = "Audit.SyntaxMain"
+supportInterpreter = true
 
 # `lake lint`: runs the audit over every generated contract and GROUND.
 [[lean_exe]]

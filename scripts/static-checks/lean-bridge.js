@@ -65,6 +65,13 @@ function stripLeanComments(source) {
       i = nl - 1;
       continue;
     }
+    // A char literal ('"', '\'', '\n') is one token: its quote opens no string.
+    const char = /^'(?:\\(?:[\\'"ntr]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})|[^'\\\n])'/u.exec(source.slice(i, i + 8));
+    if (char && !/[\w'.]/.test(source[i - 1] || '')) {
+      out += "' '";
+      i += char[0].length - 1;
+      continue;
+    }
     if (source[i] === '"') {
       let end = i + 1;
       while (end < source.length && source[end] !== '"') end += source[end] === '\\' ? 2 : 1;
@@ -101,11 +108,16 @@ function stripLeanComments(source) {
 // sections — GROUND and the vocabulary opening TOOL GROUNDING — against their
 // canonical files, the repository inventory under `lean/`, and a token
 // preflight over the Lean sources that a cheap scan catches before any build.
+// With a toolchain, Lean's parser reads every source before anything is
+// elaborated (`lake exe syntax-audit`, `lean/Audit/Syntax.lean`), and after the
+// build Lean's kernel replays every built module (`lake env leanchecker`).
 
 
 // Commands and options that can close a goal, add an assumption, or skip the
-// kernel without a declaration the audit would see. A preflight: the audit's
-// axiom and escape readout is the authority for what reaches the environment.
+// kernel without a declaration the audit would see. A preflight that runs with
+// no toolchain: with one, Lean's own parser (the syntax audit) is the authority
+// for what the text contains, the audit's axiom and escape readout for what
+// reaches the environment, and the kernel replay for what was checked.
 const LEAN_FORBIDDEN = [
   [/(?<![\w'.])sorry(?![\w'])/, '`sorry`'],
   [/(?<![\w'.])admit(?![\w'])/, '`admit`'],
@@ -292,6 +304,32 @@ function checkLeanDefinition(ctx) {
     return;
   }
 
+  // Before anything is elaborated, Lean's own parser reads every block, every
+  // Theorems module and the shared modules against core Lean's tables (the
+  // syntax audit, `lean/Audit/Syntax.lean`). A block it does not admit is not
+  // elaborated; a Theorems or shared module it does not admit stops the build,
+  // which would elaborate it.
+  const parsed = leanContract.syntax(projectRoot, blocks, lake);
+  if (!parsed.problems) {
+    fail('lakefile.toml', `The syntax audit (\`lake exe syntax-audit\`) printed ${parsed.error ? `an unreadable readout: ${parsed.error}` : `no readout: ${leanContract.diagnostics(parsed.output).slice(0, 3).join(' | ') || parsed.output.trim().split('\n').slice(-3).join(' | ') || `exit ${parsed.status}`}`}`);
+    return;
+  }
+  if ((parsed.status === 0) !== (parsed.problems.length === 0)) {
+    fail('lakefile.toml', `The syntax audit exited with status ${parsed.status} though its readout lists ${parsed.problems.length} problem(s)`);
+    return;
+  }
+  let unparsedModule = false;
+  for (const { relPath, of, message } of parsed.problems) {
+    fail(relPath, `Syntax audit (Lean's parser, before elaboration), ${message}`);
+    failedFiles.add(relPath);
+    if (of) {
+      fail(of, `${relPath} does not pass the syntax audit`);
+      failedFiles.add(of);
+    }
+    if (!blocks.some((b) => b.relPath === relPath)) unparsedModule = true;
+  }
+  if (unparsedModule) return;
+
   // The runtime surface: each block elaborates standalone, as a reader loads it.
   for (const { relPath, block } of blocks) {
     if (failedFiles.has(relPath)) continue;
@@ -313,7 +351,7 @@ function checkLeanDefinition(ctx) {
   // The package, through the one driver: generated contracts, GROUND, and every
   // Theorems module built with warnings as errors, then the Lean audit.
   const ready = blocks.filter(b => !failedFiles.has(b.relPath));
-  const result = leanContract.check(projectRoot, ready, lake);
+  const result = leanContract.check(projectRoot, ready, lake, { syntaxAudited: true });
   const shared = new Set(SHARED.map(({ ns }) => ns));
   const units = [...SHARED.map(({ ns, module }) => ({ relPath: module, ns })), ...result.plan.units];
   if (result.build.status !== 0 || result.build.diagnostics.length > 0) {
@@ -364,8 +402,8 @@ function checkLeanDefinition(ctx) {
       check: CHECK,
       file: relPath,
       message: shared.has(ns)
-        ? `Canonical ${ns} elaborates, and ${SHARED.find(s => s.ns === ns).theorems} proves its ${report.guarantees.length} guarantee(s); the Lean audit finds no project axiom`
-        : `Lean Definition block elaborates standalone, and ${block.theoremsRel} proves ${report.guarantees.length} guarantee(s)${report.helpers.length > 0 ? ` with ${report.helpers.length} private helper(s)` : ''}; the Lean audit admits only propext, Classical.choice, Quot.sound and ${report.judgments.length} documented judgment(s), each inhabited by a witness that assumes nothing, and grounds every operation in the shared TOOL GROUNDING vocabulary`,
+        ? `Canonical ${ns} passes the syntax audit and elaborates, and ${SHARED.find(s => s.ns === ns).theorems} proves its ${report.guarantees.length} guarantee(s); the Lean audit finds no project axiom, and Lean's kernel replays both modules`
+        : `Lean Definition block passes the syntax audit and elaborates standalone, and ${block.theoremsRel} proves ${report.guarantees.length} guarantee(s)${report.helpers.length > 0 ? ` with ${report.helpers.length} private helper(s)` : ''}; the Lean audit admits only propext, Classical.choice, Quot.sound and ${report.judgments.length} documented judgment(s), each inhabited by a witness that assumes nothing, and grounds every operation in the shared TOOL GROUNDING vocabulary; Lean's kernel replays the contract and its Theorems module`,
     });
   }
   if (result.lint.status !== 0 && problemCount === 0) {
@@ -374,6 +412,22 @@ function checkLeanDefinition(ctx) {
   }
   if (result.lint.status === 0 && problemCount > 0) {
     fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
+  }
+
+  // Lean's kernel replays every built declaration (`leanchecker`). The build
+  // admitted what it rejects only if a check was switched off where the module
+  // was built — an option set outside the Lean source, such as
+  // `-Ddebug.skipKernelTC` in lakefile.toml — or the environment was altered.
+  if (result.replay.status !== 0) {
+    const module = result.replay.rejected;
+    const owner = module && units.find(({ ns }) => shared.has(ns)
+      ? module === `EpistemicProtocols.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`
+      : module === `Contract.${ns}` || module === `EpistemicProtocols.${ns}.Theorems`);
+    const excerpt = result.replay.output.trim().split('\n').slice(0, 4).join(' | ');
+    fail(owner ? owner.relPath : 'lakefile.toml', `Lean's kernel rejects ${module ? `\`${module}\`` : 'a built module'} when it replays the built declarations (\`lake env leanchecker\`): ${excerpt} — the build admitted a declaration the kernel does not, so a check was switched off where it was built (an option set outside the Lean source, such as \`-Ddebug.skipKernelTC\` in lakefile.toml) or the environment was altered`);
+    // leanchecker stops at the first module it rejects, so no unit's replay is
+    // vouched for and none passes.
+    return;
   }
   results.pass.push(...passes);
 }
