@@ -282,6 +282,12 @@ def header (ctx : Parser.InputContext) (role : Role) (stx : Syntax) : M Unit := 
     if imports then report ctx stx "a canonical shared module imports nothing — every block carries it verbatim over core Lean"
   | .theorems =>
     if !isModule then report ctx stx "a Theorems module opens with `module`"
+  for i in stx[2].getArgs do
+    if i.isOfKind ``Parser.Module.import then
+      if written i[1] then
+        report ctx i s!"`meta import {i[4].getId}` imports for compile-time code — a Theorems module imports its contract and the shared sections plainly (`public import`)"
+      if written i[3] then
+        report ctx i s!"`import all {i[4].getId}` reaches the module's private declarations — a Theorems module imports its contract and the shared sections plainly (`public import`)"
 
 /-- Parse `text` against `env`'s parser tables, command by command, and report what is not
     admitted. Nothing is elaborated. -/

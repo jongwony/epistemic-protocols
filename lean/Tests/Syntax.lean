@@ -210,3 +210,17 @@ instance (n : Nat) : Nonempty (Fin (n + 1)) := ⟨0⟩
 def stands (n : Nat) : Bool := n == 3
 end N
 "
+
+-- A Theorems module imports its contract and the shared sections plainly.
+/--
+info: 3: `import all EpistemicProtocols.Ground` reaches the module's private declarations — a Theorems module imports its contract and the shared sections plainly (`public import`)
+4: `meta import EpistemicProtocols.ToolGrounding` imports for compile-time code — a Theorems module imports its contract and the shared sections plainly (`public import`)
+-/
+#guard_msgs in
+#eval audit .theorems "module
+public import Contract.N
+import all EpistemicProtocols.Ground
+meta import EpistemicProtocols.ToolGrounding
+namespace N
+end N
+"
