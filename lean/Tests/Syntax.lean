@@ -280,3 +280,16 @@ end N
 def pick {α : Type} (c₁ c₂ : α) (h₀ : Bool) : α := if h₀ then c₁ else c₂
 end N
 "
+
+-- Term forms are admitted only from `allowedKinds`: `value_of%` reads its value from the
+-- environment, and `show … from` is a builtin term form no contract has been reviewed to use.
+/--
+info: 2: `Lean.Parser.Term.valueOf` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it
+3: `Lean.Parser.Term.show` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it
+-/
+#guard_msgs in
+#eval audit .block "namespace N
+def z : Nat := value_of% Nat.zero
+def w : Nat := show Nat from 1
+end N
+"

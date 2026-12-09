@@ -4,13 +4,14 @@ import Lean
 
 A Lean source is read by two readers: Lean, and the model reading the SKILL.md block at runtime.
 This audit narrows what a source may write, closing named shapes in which the two would read it
-differently: each file is parsed against core Lean's parser tables (`Init`, nothing else) and
-every node it yields is checked against what this file admits, without elaborating a command.
-Closed here: a syntax extension, an attribute, a modifier, an option, a term form
-`contextSwitchKinds` names, a quotation, a tactic or helper form not yet reviewed, an `open`
-beyond its plain form or of a namespace `openableNamespaces` does not name, a second or a
-multi-component `namespace`, and an `instance` of a class other than `Nonempty`. Every other term
-form `Init` registers is admitted. A name the text writes that means a declaration of the
+differently: each file is parsed with the running toolchain's builtin parser tables and the
+syntax `Init` adds — no extension the text or its imports declare — and every node it yields is
+checked against what this file admits, without elaborating a command. A node kind is admitted only
+from `allowedKinds`, term forms included; a new one enters it by review. Closed here: a syntax
+extension, an attribute, a modifier, an option, a term or tactic form not on the list (those
+`contextSwitchKinds` names and quotations are reported with their reason), an `open` beyond its
+plain form or of a namespace `openableNamespaces` does not name, a second or a multi-component
+`namespace`, and an `instance` of a class other than `Nonempty`. A name the text writes that means a declaration of the
 module's own is the environment audit's (`Audit.Check`, shadowing). How a name resolves where it
 is used — a local binder, a local instance, a scope opened inside a declaration — is not read
 here. A parse error is a problem as well: the parse is the reading this audit vouches for. -/
@@ -65,11 +66,10 @@ def modifierKinds : List Name := [
   ``Parser.Command.docComment, ``Parser.Command.private, ``Parser.Command.protected,
   ``Parser.Command.noncomputable, ``Parser.Command.public]
 
-/-- The term forms `Init` registers whose value is not read from the text as written: their
-    value depends on where they are elaborated (an option, an opened namespace, `unsafe`, the
-    declaration name, the names in scope, the library a search runs over), on a file outside the
-    text, or on a metaprogram they run. Every other term form `Init` registers keeps the meaning
-    both readers already share. -/
+/-- Term forms whose value is not read from the text as written — it depends on where they are
+    elaborated (an option, an opened namespace, `unsafe`, the declaration name, the names in
+    scope, the library a search runs over), on a file outside the text, or on a metaprogram they
+    run — named so the report says why; `allowedKinds` admits none of them. -/
 def contextSwitchKinds : List Name := [
   ``Parser.Term.set_option, ``Parser.Term.open, ``Parser.Term.unsafe,
   ``Parser.Term.withDeclName, ``Parser.Term.declName, ``Parser.Term.privateDecl,
@@ -83,11 +83,12 @@ def isQuotationKind (k : Name) : Bool :=
   | .str _ s => s.endsWith "quot" || s.endsWith "Quot" || s == "quotSeq"
   | _ => false
 
-/-- Every node kind outside `Init`'s `term` category that a contract or its Theorems module may
-    contain: the pieces of the commands and declarations above, binders, match and structure
-    instance pieces, and the tactics the Theorems modules use with their own pieces. A kind
-    enters this list only once it is checked to add no syntax, switch no option and change no
-    meaning; a tactic configuration item (`decide +kernel`) is not one. -/
+/-- Every node kind a contract or its Theorems module may contain: the pieces of the commands and
+    declarations above, the term forms, binders, match and structure instance pieces, and the
+    tactics the Theorems modules use with their own pieces. Term forms are admitted from here like
+    every other kind, not from the term category the running toolchain registers. A kind enters
+    this list only once it is checked to add no syntax, switch no option and read its value from
+    the text as written; a tactic configuration item (`decide +kernel`) is not one. -/
 def allowedKinds : List Name := [
   -- commands and their pieces
   ``Parser.Command.abbrev, ``Parser.Command.axiom, ``Parser.Command.ctor,
@@ -103,6 +104,18 @@ def allowedKinds : List Name := [
   ``Parser.Command.structFields, ``Parser.Command.structParent,
   ``Parser.Command.structSimpleBinder, ``Parser.Command.structure,
   ``Parser.Command.structureTk, ``Parser.Command.theorem, ``Parser.Command.variable,
+  -- term forms: each a notation or term the corpus writes, read from its text alone
+  ``Parser.Term.anonymousCtor, ``Parser.Term.app, ``Parser.Term.arrow, ``Parser.Term.byTactic,
+  ``Parser.Term.cdot, ``Parser.Term.depArrow, ``Parser.Term.dotIdent, ``Parser.Term.forall,
+  ``Parser.Term.fun, ``Parser.Term.hole, ``Parser.Term.let, ``Parser.Term.match,
+  ``Parser.Term.paren, ``Parser.Term.proj, ``Parser.Term.prop, ``Parser.Term.structInst,
+  ``Parser.Term.subst, ``Parser.Term.syntheticHole, ``Parser.Term.tuple, ``Parser.Term.type,
+  ``Parser.Term.typeAscription, `Lean.«term∀__,_», `Lean.«term∃__,_», `List.«term_<+:_», `«term!_»,
+  `termDepIfThenElse, `termIfThenElse, `«term[_]», `«term_!=_», `«term_&&_», `«term_++_»,
+  `«term_+_», `«term_::_», `«term_<_», `«term_==_», `«term_=_», `«term__[_]'_», `«term__[_]_?»,
+  `«term_||_», `«term_×__1», `«term_×_», `«term_↔_», `«term_∈_», `«term_∉_», `«term_∧_»,
+  `«term_∨_», `«term_≠_», `«term_≤_», `«term_⊕_», `«term{_:_//_}», `«term¬_», `«termΣ_,_»,
+  `«term∃_,_»,
   -- term pieces: binders, match, let, structure instances
   ``Parser.Term.attrKind, ``Parser.Term.basicFun, ``Parser.Term.ellipsis,
   ``Parser.Term.explicitBinder, ``Parser.Term.fromTerm, ``Parser.Term.hygienicLParen,
@@ -232,8 +245,8 @@ def mixesScripts (s : String) : Bool :=
   | [] => false
   | x :: rest => rest.any (· != x)
 
-/-- Every node under `stx`: a term form `Init` registers is admitted unless it switches the
-    elaboration context or quotes syntax; any other node kind must be one `allowedKinds` names. -/
+/-- Every node under `stx`: a node kind, a term form included, must be one `allowedKinds` names; a
+    context switch `contextSwitchKinds` lists and a quotation are reported with their reason. -/
 partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Unit := do
   match stx with
   | .node _ k args =>
@@ -244,11 +257,10 @@ partial def walk (ctx : Parser.InputContext) (t : Tables) (stx : Syntax) : M Uni
       if args.any written then
         report ctx stx "`scoped` or `local` here registers an extension the runtime reader does not see — declare it plainly"
         return
-    if t.terms.contains k then
-      if contextSwitchKinds.contains k || isQuotationKind k then
-        report ctx stx s!"`{k}` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched"
-        return
-    else if !t.allowed.contains k then
+    if contextSwitchKinds.contains k || (t.terms.contains k && isQuotationKind k) then
+      report ctx stx s!"`{k}` takes its value from where it is elaborated, from outside the text or from a metaprogram, or quotes syntax for one — a contract and its proofs are read from their own text in one context with nothing switched"
+      return
+    if !t.allowed.contains k then
       unless ← reportedAt stx do
         report ctx stx s!"`{k}` is a syntax form this audit has not admitted — it enters `Audit.Syntax.allowedKinds` only once it is checked to add no syntax, switch no option and change no meaning; otherwise write the text without it"
       return
