@@ -16,12 +16,9 @@
  *                    `open ToolGrounding` (the canonical
  *                    `EpistemicProtocols.ToolGrounding`).
  *
- * One driver runs the whole path, locally, in the static checks, and in CI:
- *   `lake exe syntax-audit` (prints `SYNTAX {json}`) → generate →
- *   `lake build --wfail` → `lake lint` (prints `AUDIT {json}`) →
- *   `lake exe kernel-replay` (prints `REPLAY {json}`): Lean's kernel replays
- *   every built contract and Theorems module, as `leanchecker` does, in one
- *   process.
+ * `check` runs the package stages; the order of every lean-definition stage,
+ * the ones only the static check runs included, is `checkLeanDefinition` in
+ * lean-bridge.js.
  *
  * Run: node scripts/static-checks/lean-contract.js generate [root]
  *      node scripts/static-checks/lean-contract.js check [root]

@@ -241,6 +241,15 @@ describe('lean bridge: lean-definition', () => {
       write(theoremsRelative, `/- header -/${theorems}`);
       assert.ok(!failures().some((m) => m.includes('does not open with `module`')), 'a comment before `module` is no missing header');
       restore();
+
+      // With a toolchain, Lean's parser reads the header (decision D7): `module`
+      // and an import on one line is a header Lean accepts, and nothing fails it.
+      if (elaborated) {
+        write(theoremsRelative, theorems.replace(/^module\n/, 'module '));
+        const after = failures();
+        assert.ok(!after.some((m) => m.includes('does not open with `module`') || m.includes('opens with `module`')), `a one-line header Lean accepts is no missing header: ${after.join(' | ')}`);
+        restore();
+      }
     });
   });
 

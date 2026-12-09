@@ -2,8 +2,8 @@
  * Lean bridge layer: the text that hands an enrolled Definition block to Lean,
  * and the check that runs Lean on it. Extraction of the block and its section
  * markers from Markdown, enrollment of each block as a `Contract.<NS>` module,
- * and `lean-definition`, which elaborates each block standalone, builds the
- * package with `lake build --wfail` and reads the checked-in audit's readout.
+ * and `lean-definition`, whose stages and their order are
+ * `checkLeanDefinition` below.
  */
 
 const fs = require('fs');
@@ -183,6 +183,11 @@ function checkLeanDefinition(ctx) {
     return fs.existsSync(full) ? extract(fs.readFileSync(full, 'utf8')) : null;
   };
   const canonicalGround = canonical(leanContract.CANONICAL_GROUND, leanContract.canonicalGroundText);
+  // With a toolchain, Lean's parser reads each Theorems header (the syntax
+  // audit's `theorems` role and the imports it reports); the text test of the
+  // header runs only where no toolchain is reachable (decision D7).
+  const parserReadsHeaders = Boolean(leanContract.resolveLeanTool('lean', 'LEAN', projectRoot) && leanContract.resolveLeanTool('lake', 'LAKE', projectRoot));
+  const headerPreflight = (rel, text, ns) => (parserReadsHeaders ? [] : leanTheoremsImports(rel, text, ns));
   const canonicalTool = canonical(leanContract.CANONICAL_TOOL_GROUNDING, leanContract.canonicalToolGroundingText);
   // The shared sections: each canonical module and the Theorems module proving its guarantees.
   const SHARED = [
@@ -249,7 +254,7 @@ function checkLeanDefinition(ctx) {
       const theoremsFull = path.join(projectRoot, theoremsRel);
       if (fs.existsSync(theoremsFull)) {
         const text = fs.readFileSync(theoremsFull, 'utf8');
-        const own = [...leanLint(theoremsRel, text), ...leanTheoremsImports(theoremsRel, text, ns)];
+        const own = [...leanLint(theoremsRel, text), ...headerPreflight(theoremsRel, text, ns)];
         for (const message of own) fail(theoremsRel, message);
         if (own.length > 0) problems.push(`${theoremsRel} does not pass the Lean preflight`);
       } else {
@@ -270,7 +275,7 @@ function checkLeanDefinition(ctx) {
       }
       const text = fs.readFileSync(full, 'utf8');
       const problems = leanLint(rel, text);
-      if (rel === theorems) problems.push(...leanTheoremsImports(rel, text, ns));
+      if (rel === theorems) problems.push(...headerPreflight(rel, text, ns));
       for (const message of problems) fail(rel, message);
       if (problems.length > 0) failedFiles.add(rel);
     }
@@ -305,7 +310,7 @@ function checkLeanDefinition(ctx) {
   const parsed = leanContract.syntax(projectRoot, blocks, lake);
   const syntaxVerdict = leanContract.syntaxVerdict(parsed);
   if (syntaxVerdict.error) {
-    fail('lakefile.toml', syntaxVerdict.error);
+    fail('lean/Audit/Syntax.lean', syntaxVerdict.error);
     return;
   }
   let unparsedModule = false;
@@ -360,11 +365,11 @@ function checkLeanDefinition(ctx) {
     return;
   }
   if (result.auditError) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) printed an unreadable readout: ${result.auditError}`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) printed an unreadable readout: ${result.auditError}`);
     return;
   }
   if (!result.audit) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) printed no readout: ${leanContract.diagnostics(result.lint.output).slice(0, 3).join(' | ') || result.lint.output.trim().split('\n').slice(-3).join(' | ') || `exit ${result.lint.status}`}`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) printed no readout: ${leanContract.diagnostics(result.lint.output).slice(0, 3).join(' | ') || result.lint.output.trim().split('\n').slice(-3).join(' | ') || `exit ${result.lint.status}`}`);
     return;
   }
 
@@ -397,11 +402,11 @@ function checkLeanDefinition(ctx) {
     });
   }
   if (result.lint.status !== 0 && problemCount === 0) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status ${result.lint.status} though its readout lists no problem — no unit passes on a readout its own exit status contradicts`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) exited with status ${result.lint.status} though its readout lists no problem — no unit passes on a readout its own exit status contradicts`);
     return;
   }
   if (result.lint.status === 0 && problemCount > 0) {
-    fail('lakefile.toml', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
+    fail('lean/Audit/Main.lean', `The Lean audit (\`lake lint\`) exited with status 0 though its readout lists ${problemCount} problem(s)`);
   }
 
   // Lean's kernel replays every built declaration (`lake exe kernel-replay`). The build
@@ -412,7 +417,7 @@ function checkLeanDefinition(ctx) {
   // replay; a readout missing, or one naming fewer, vouches for nothing.
   const replay = result.replay.findings;
   if (replay.error) {
-    fail('lakefile.toml', replay.error);
+    fail('lean/Audit/Replay.lean', replay.error);
     return;
   }
   if (replay.rejected) {
