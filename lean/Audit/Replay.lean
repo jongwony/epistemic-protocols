@@ -66,6 +66,28 @@ def sameDeclaration : ConstantInfo → ConstantInfo → Bool
   | .recInfo a,    .recInfo b    => a == b
   | _, _ => false
 
+/-- A direct import no target provides that reaches a target through its own imports, with that
+    target. Importing it would bring the target's declarations in beside the target's own replay,
+    so the selection has to include it. The walk reads the package's own modules and stops at the
+    toolchain's, which import no target. -/
+unsafe def importBringingTarget (own : NameSet) (imports : Array Import) : IO (Option (Name × Name)) := do
+  let sysroot := (← findSysroot).toString
+  for i in imports do
+    let mut stack := #[i.module]
+    let mut visited : NameSet := {}
+    while !stack.isEmpty do
+      let m := stack.back!
+      stack := stack.pop
+      if visited.contains m then continue
+      visited := visited.insert m
+      let file ← findOLean m
+      if file.toString.startsWith sysroot then continue
+      let (data, _) ← readModuleData file
+      for j in data.imports do
+        if own.contains j.module then return some (i.module, j.module)
+        stack := stack.push j.module
+  return none
+
 /-- Replay every target's declarations in one kernel pass over the imports no target provides.
     Targets that never import one another can each carry a declaration under one name (an
     equation lemma a proof realized in each); the kernel takes one declaration per name, so a
@@ -81,6 +103,9 @@ unsafe def replayAll (modules : Array Name) : IO Verdict := do
       unless own.contains i.module || seen.contains i.module do
         seen := seen.insert i.module
         imports := imports.push i
+  if let some (i, t) ← importBringingTarget own imports then
+    return { rejected := some t,
+             message := s!"`{i}` is not a replay target, yet it imports the target `{t}` — the selection must include `{i}` as well, or the kernel would meet `{t}`'s declarations twice" }
   let safe : NameSet := targets.foldl (init := {}) fun acc t =>
     t.constants.foldl (init := acc) fun acc (n, ci) =>
       if ci.isUnsafe || ci.isPartial then acc else acc.insert n
