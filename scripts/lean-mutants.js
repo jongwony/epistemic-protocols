@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+/**
+ * Contract mutation readout: which one-site changes to a Lean Definition
+ * block's definitions no guarantee in its Theorems module notices.
+ *
+ *   node scripts/lean-mutants.js <SKILL.md> [--only <declaration>]
+ *
+ * The sites come from `lake exe mutation-sites` (lean/Audit/Mutants.lean),
+ * which reads the block with core Lean's parser: a boolean connective swapped,
+ * a negation dropped, a boolean literal flipped, the branches of an `if`
+ * swapped, a constructor a `match` arm returns replaced by a sibling arm's.
+ * Sites in GROUND and in the TOOL GROUNDING vocabulary are left out — those
+ * sections are replaced by their canonical modules when the contract is
+ * generated. Each mutant is spliced into the block, its contract module is
+ * generated and built (a build failure: stillborn), then the protocol's
+ * Theorems module is built against it (a failure: killed; a clean build:
+ * survived). Warnings do not count, so a lint is not a kill.
+ *
+ * Everything is built in a temporary copy of the Lake package; the live
+ * SKILL.md, `lean/.contract/` and `.lake/` are read and never written.
+ *
+ * A survivor is not a defect by itself: a block deliberately states no theorem
+ * for what a reader takes from the definitions. The readout is review material
+ * and exits 0 whenever it ran; it exits non-zero only on a usage or tool error.
+ */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const leanContract = require('./static-checks/lean-contract');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function usage(message) {
+  if (message) console.error(message);
+  console.error('usage: node scripts/lean-mutants.js <SKILL.md> [--only <declaration>]');
+  process.exit(2);
+}
+
+function parseArgs(argv) {
+  const args = { skill: null, only: null };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--only') args.only = argv[++i] || usage('--only needs a declaration name');
+    else if (argv[i].startsWith('-')) usage(`unknown option ${argv[i]}`);
+    else if (args.skill) usage('one SKILL.md at a time');
+    else args.skill = argv[i];
+  }
+  if (!args.skill) usage();
+  return args;
+}
+
+// The Lake package without its generated contracts and build outputs, with
+// warnings left as warnings: a mutant is judged by whether it builds.
+function copyPackage(dest) {
+  for (const file of ['lakefile.toml', 'lean-toolchain', 'lake-manifest.json']) {
+    fs.copyFileSync(path.join(ROOT, file), path.join(dest, file));
+  }
+  fs.cpSync(path.join(ROOT, 'lean'), path.join(dest, 'lean'), {
+    recursive: true,
+    filter: (src) => path.relative(ROOT, src) !== leanContract.GENERATED_DIR,
+  });
+  const lakefile = path.join(dest, 'lakefile.toml');
+  fs.writeFileSync(lakefile, fs.readFileSync(lakefile, 'utf8').replace(/^warningAsError = true$/m, 'warningAsError = false'));
+}
+
+// Every enrolled block, as the lean-contract.js driver reads them, so the
+// Theorems modules of other protocols resolve in the copy as well.
+function allBlocks() {
+  const registry = require(path.join(ROOT, 'scripts/load-protocols.js'));
+  const listed = leanContract.enrollment(ROOT, registry, registry.discoverPlugins({ projectRoot: ROOT }));
+  const relPaths = [...registry.protocolFiles({ projectRoot: ROOT }), ...listed.files];
+  return leanContract.leanBlocksFrom(ROOT, relPaths);
+}
+
+const bytes = (text, index) => Buffer.byteLength(text.slice(0, index), 'utf8');
+
+function splice(block, site) {
+  const buf = Buffer.from(block, 'utf8');
+  return Buffer.concat([buf.subarray(0, site.start), Buffer.from(site.replacement, 'utf8'), buf.subarray(site.stop)]).toString('utf8');
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const relPath = path.relative(ROOT, path.resolve(args.skill));
+  const content = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  const block = leanContract.extractLeanBlock(content);
+  if (block === null) usage(`${relPath} has no Lean Definition block`);
+  const ns = leanContract.blockNamespace(block);
+  // The SKILL.md line the block's first line sits on: sites report lines of the block.
+  const firstLine = content.slice(0, content.indexOf(block)).split('\n').length;
+  const ground = leanContract.groundSpan(block);
+  if (!ns || !ground) usage(`${relPath} has no namespace or no GROUND section`);
+  const canonicalTool = leanContract.canonicalToolGroundingText(fs.readFileSync(path.join(ROOT, leanContract.CANONICAL_TOOL_GROUNDING), 'utf8'));
+  if (canonicalTool === null) usage(`${leanContract.CANONICAL_TOOL_GROUNDING} has no ToolGrounding text`);
+
+  const lake = leanContract.resolveLeanTool('lake', 'LAKE', ROOT);
+  if (!lake) usage('No Lean toolchain reachable ($LAKE, PATH, ~/.elan/bin)');
+
+  const started = Date.now();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lean-mutants-'));
+  try {
+    copyPackage(tmp);
+    const blocks = allBlocks();
+    const plan = leanContract.planContracts(tmp, blocks);
+    if (!plan.units.some((u) => u.relPath === relPath)) usage(`${relPath} is not an enrolled Lean block`);
+    leanContract.writeContracts(tmp, plan);
+
+    const theorems = `EpistemicProtocols.${ns}.Theorems`;
+    const contract = `Contract.${ns}`;
+    const baseline = leanContract.run(lake, ['build', theorems], tmp);
+    if (baseline.status !== 0) {
+      console.error(`The unmutated contract does not build in the copy:\n${leanContract.diagnostics(baseline.output).slice(0, 5).join('\n') || baseline.output.slice(-2000)}`);
+      process.exit(1);
+    }
+
+    const blockFile = path.join(tmp, 'Block.lean');
+    fs.writeFileSync(blockFile, block);
+    const found = leanContract.run(lake, ['exe', 'mutation-sites', blockFile], tmp);
+    const line = /^SITES (\[.*\])$/m.exec(found.output);
+    if (found.status !== 0 || !line) {
+      console.error(`mutation-sites failed: ${found.output.slice(-2000)}`);
+      process.exit(1);
+    }
+    const groundEnd = bytes(block, ground.end);
+    const tool = leanContract.toolGroundingSpan(block, canonicalTool);
+    const toolRange = tool && tool.matches ? [bytes(block, tool.start), bytes(block, tool.end)] : null;
+    const sites = JSON.parse(line[1]).filter((s) => s.start >= groundEnd
+      && !(toolRange && s.start >= toolRange[0] && s.start < toolRange[1])
+      && (!args.only || s.decl === args.only));
+
+    const results = [];
+    for (const site of sites) {
+      const mutant = leanContract.planContracts(tmp, [{ relPath, block: splice(block, site) }]);
+      if (mutant.files.length !== 1) {
+        results.push({ ...site, line: firstLine + site.line - 1, outcome: 'stillborn' });
+        continue;
+      }
+      fs.writeFileSync(path.join(tmp, mutant.files[0].path), mutant.files[0].text);
+      let outcome;
+      if (leanContract.run(lake, ['build', contract], tmp).status !== 0) outcome = 'stillborn';
+      else outcome = leanContract.run(lake, ['build', theorems], tmp).status !== 0 ? 'killed' : 'survived';
+      results.push({ ...site, line: firstLine + site.line - 1, outcome });
+      process.stderr.write(`${outcome.padEnd(9)} ${site.decl}:${firstLine + site.line - 1} ${site.label}\n`);
+    }
+
+    const count = (o) => results.filter((r) => r.outcome === o).length;
+    const show = (s) => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
+    console.log(`Mutation readout — ${relPath} (namespace ${ns}${args.only ? `, only ${args.only}` : ''})`);
+    console.log(`${results.length} mutant(s): ${count('killed')} killed by ${theorems}, ${count('survived')} survived, ${count('stillborn')} stillborn (the contract itself does not build)`);
+    const decls = [...new Set(results.map((r) => r.decl))];
+    for (const decl of decls) {
+      const own = results.filter((r) => r.decl === decl);
+      const survived = own.filter((r) => r.outcome === 'survived');
+      console.log(`\n${decl}: ${own.length} mutant(s), ${survived.length} survived`);
+      for (const r of survived) console.log(`  survived  line ${r.line}  ${r.label}: ${show(r.original)} → ${show(r.replacement)}`);
+    }
+    console.log(`\n${Math.round((Date.now() - started) / 1000)}s`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+main();

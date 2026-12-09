@@ -22,11 +22,12 @@ srcDir = "lean"
 globs = ["EpistemicProtocols.+"]
 
 # The lean-definition audit, read from the elaborated environment, and the
-# syntax audit, read from Lean's parser before any elaboration.
+# syntax audit and mutation-site finder, read from Lean's parser before any
+# elaboration.
 [[lean_lib]]
 name = "Audit"
 srcDir = "lean"
-roots = ["Audit.Check", "Audit.Syntax"]
+roots = ["Audit.Check", "Audit.Syntax", "Audit.Mutants"]
 
 # The syntax audit: parses each Lean source with core Lean's parser tables,
 # without elaborating it, and prints `SYNTAX {json}`.
@@ -34,6 +35,14 @@ roots = ["Audit.Check", "Audit.Syntax"]
 name = "syntax-audit"
 srcDir = "lean"
 root = "Audit.SyntaxMain"
+supportInterpreter = true
+
+# The mutation-site finder the contract mutation readout
+# (scripts/lean-mutants.js) reads: prints `SITES {json}` for one block.
+[[lean_exe]]
+name = "mutation-sites"
+srcDir = "lean"
+root = "Audit.MutantsMain"
 supportInterpreter = true
 
 # `lake lint`: runs the audit over every generated contract and GROUND.
