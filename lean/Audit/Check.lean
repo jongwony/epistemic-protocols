@@ -157,13 +157,21 @@ def auditGrounding (u : Target) (contractDecls : Array (Name × ConstantInfo)) :
     admits a plain `open` of these and no other (`Syntax.openableNamespaces`). -/
 def openedNamespaces : List Name := Syntax.openableNamespaces
 
+/-- The constant `p` names as the block declares it: `p` itself, or, for `p = ns.x`, the constant
+    `o.x` of a namespace `o` blocks open — the generated module replaces the block's copy of GROUND
+    with `open Ground`, so a type the block declares as `ns.x` is `o.x` there. -/
+def resolvePrefix (env : Environment) (ns p : Name) : Option Name :=
+  if env.contains p then some p
+  else if ns.isPrefixOf p && p != ns then
+    (openedNamespaces.map fun o => o ++ p.replacePrefix ns .anonymous).find? env.contains
+  else none
+
 /-- Whether `p` names a constant as the block declares it. The generated module replaces the
     block's copy of GROUND with `open Ground`, so a type the block declares as `ns.x` is the
     constant `o.x` there for a namespace `o` blocks open. -/
 def constantPrefix (env : Environment) (ns p : Name) : Bool :=
-  env.contains p ||
-    (ns.isPrefixOf p && p != ns &&
-      openedNamespaces.any fun o => env.contains (o ++ p.replacePrefix ns .anonymous))
+  (resolvePrefix env ns p).isSome
+
 
 /-- The spellings of `n` the shadowing rule reads as written bare: the suffix of `n` after each of
     its prefixes, except a prefix that is itself a constant other than the source's own namespace
@@ -200,13 +208,16 @@ def stripLambdas : Expr → Expr
 /-- Unfold `T.m`'s prefix one definition at a time. At every step the body's head is a type a
     value of `T` also has — a constant applied to arguments, or `Function` for a function type —
     and dot notation tries that head's `m` as well, so `head.m` existing at any step is a shadow. A
-    structure, an inductive or any other non-definition ends the walk. The walk reads each
-    definition's own body by its head constant and looks a prefix up by its unmangled name, so a
-    `private` alias, and a type reached only by unfolding the head's arguments or a `let` in the
-    body (`id (List Nat)`, `Id (List Nat)`, `let T := List Nat; T`), are not read here. -/
-def aliasMethod (env : Environment) (n : Name) (fuel : Nat := 8) : AliasRead :=
+    structure, an inductive or any other non-definition ends the walk. The prefix is looked up as
+    the block declares it (`resolvePrefix`), so a method on the block's copy of a GROUND alias is
+    read like one on an alias the block declares itself. The walk reads each definition's own body
+    by its head constant and looks a prefix up by its unmangled name, so a `private` alias, and a
+    type reached only by unfolding the head's arguments or a `let` in the body (`id (List Nat)`,
+    `Id (List Nat)`, `let T := List Nat; T`), are not read here. -/
+def aliasMethod (env : Environment) (ns n : Name) (fuel : Nat := 8) : AliasRead :=
   match n with
   | .str t m =>
+    let t := (resolvePrefix env ns t).getD t
     let rec go (t : Name) : Nat → AliasRead
       | 0 => if env.find? t matches some (.defnInfo _) then .unknown else .none
       | fuel + 1 =>
@@ -245,7 +256,7 @@ def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × C
     let user := userName n
     -- A shadowing type's constructors, recursors and fields follow from it; its report covers them.
     if reported.any (·.isPrefixOf user) then continue
-    match aliasMethod env user with
+    match aliasMethod env ns user with
     | .shadows h m =>
       problems := problems.push s!"`{user}` shadows `{m}` — `{user.getPrefix}` is a definition that unfolds to `{h}`, so dot notation on a value of `{user.getPrefix}` reads {owner} `{user.getString!}` where the runtime reader reads `{m}`; rename it"
     | .unknown =>

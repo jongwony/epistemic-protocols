@@ -48,6 +48,7 @@ problem: `theorem Bad.inContract` is proved in `Tests.Fixture.Bad.Contract` — 
 problem: `axiom Bad.undocumented` has no doc comment — an axiom in the block is a model judgment, and its doc comment says what is judged
 problem: `Tests.Fixture.Bad.Contract` declares no `inductive Bad.Op` — each operation the contract grounds is a constructor of `Op`, annotated in `grounding`
 problem: `Bad.Classical.em` shadows `Classical.em` — the text names it `Classical.em`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
+problem: `Bad.Context.filter` shadows `List.filter` — `Bad.Context` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Context` reads the contract's `filter` where the runtime reader reads `List.filter`; rename it
 problem: `Bad.Ctx.length` shadows `List.length` — `Bad.Ctx` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Ctx` reads the contract's `length` where the runtime reader reads `List.length`; rename it
 problem: `Bad.Function.comp` shadows `Function.comp` — the text names it `Function.comp`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `Bad.Inner.length` shadows `List.length` — `Bad.Inner` is a definition that unfolds to `List`, so dot notation on a value of `Bad.Inner` reads the contract's `length` where the runtime reader reads `List.length`; rename it

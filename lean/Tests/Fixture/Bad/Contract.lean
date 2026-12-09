@@ -1,3 +1,5 @@
+import EpistemicProtocols.Ground
+
 /-! A contract that breaks the audit's contract-side rules. -/
 
 -- A root constant named like the contract's namespace: the source still opens `Bad`, so every
@@ -76,6 +78,11 @@ protected def id (n : Nat) : Nat := n
 -- this projection for Lean, the core `Classical.em` for the runtime reader.
 structure Classical where
   em : Nat
+
+-- A method on the block's copy of a GROUND alias: in a generated module `Context` is
+-- `Ground.Context`, an alias of `List`, so the method is read like `Ctx.length` above.
+open Ground in
+def Context.filter {P : Type} (c : Context P) (_ : Turn P → Bool) : Context P := c
 
 end Bad
 
