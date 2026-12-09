@@ -307,7 +307,11 @@ def auditText (env : Environment) (role : Role) (path text : String) : IO (Array
     out := ((do
       command ctx stx
       if commandKinds.contains stx.getKind then walk ctx t stx).run out).2
-    if st.pos ≤ before then break
+    if st.pos ≤ before then
+      -- Text the parser cannot move past is text this audit has not read.
+      let line := (ctx.fileMap.toPosition st.pos).line
+      out := { out with problems := out.problems.push { line, message := "Lean's parser made no progress here — the rest of the text is not read as written" } }
+      break
   if out.namespaces == 0 then
     out := { out with problems := out.problems.push { line := 1, message := "the file opens no `namespace` — a contract or its Theorems module declares its names in one single-component namespace" } }
   for m in log.toList do
@@ -315,7 +319,8 @@ def auditText (env : Environment) (role : Role) (path text : String) : IO (Array
       let p : Problem := { line := m.pos.line, message := s!"Lean's parser rejects the text here: {← m.data.toString}" }
       out := { out with problems := out.problems.push p }
   if st.recovering && !log.hasErrors then
-    out := { out with problems := out.problems.push { line := 0, message := "Lean's parser ended in recovery — the text does not parse as written" } }
+    let line := max 1 (ctx.fileMap.toPosition st.pos).line
+    out := { out with problems := out.problems.push { line, message := "Lean's parser ended in recovery here — the text does not parse as written" } }
   return out.problems.qsort (fun a b => a.line < b.line)
 
 /-- The modules `text`'s header imports, as Lean's parser reads them: every `import` the header

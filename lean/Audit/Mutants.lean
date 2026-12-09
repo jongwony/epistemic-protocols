@@ -143,11 +143,15 @@ def blockSites (env : Environment) (path : String) : IO (Except String (Array Si
   let mut log := msgs
   let mut out : Array Site := #[]
   repeat
+    let before := st.pos
     let pmctx : Parser.ParserModuleContext := { env, options := {} }
     let (stx, st', log') := Parser.parseCommand ctx pmctx st log
     st := st'; log := log'
     if stx.isOfKind ``Parser.Command.eoi then break
     out := out ++ commandSites text fmap stx
+    -- A command that consumed nothing would be parsed again forever.
+    if st.pos ≤ before then
+      return .error s!"Lean's parser made no progress at byte {before.byteIdx} — the block does not parse as written"
   if log.hasErrors then
     let first := log.toList.find? (·.severity == .error)
     return .error (← match first with
