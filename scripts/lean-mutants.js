@@ -81,8 +81,15 @@ function copyPackage(dest) {
     recursive: true,
     filter: (src) => path.relative(ROOT, src) !== leanContract.GENERATED_DIR,
   });
+  // Every `warningAsError = true` — in `[leanOptions]` or an inline `leanOptions` table, with any
+  // spacing or trailing comment — becomes false, and the copy is read again to confirm none is
+  // left: a mutant whose proof still holds but now warns would otherwise be counted killed.
   const lakefile = path.join(dest, 'lakefile.toml');
-  fs.writeFileSync(lakefile, fs.readFileSync(lakefile, 'utf8').replace(/^warningAsError = true$/m, 'warningAsError = false'));
+  const relaxed = fs.readFileSync(lakefile, 'utf8').replace(/\bwarningAsError(\s*=\s*)true\b/g, 'warningAsError$1false');
+  fs.writeFileSync(lakefile, relaxed);
+  if (/\bwarningAsError\s*=\s*(?!false\b)\S/.test(fs.readFileSync(lakefile, 'utf8'))) {
+    throw new ToolError('The copy\'s lakefile.toml still sets warningAsError to something other than false, so a mutant that only warns would be counted killed');
+  }
 }
 
 // Every enrolled block, as the lean-contract.js driver reads them, so the
@@ -136,7 +143,7 @@ function main() {
 
     // Lean's parser reads the block and its Theorems module before anything
     // elaborates them, as the static check does.
-    const admitted = leanContract.syntaxVerdict(leanContract.syntax(tmp, [{ relPath, block }], lake));
+    const admitted = leanContract.syntaxVerdict(leanContract.syntax(tmp, [{ relPath, block }], lake, { textRoot: ROOT }));
     if (admitted.error) throw new ToolError(admitted.error);
     if (admitted.problems.length > 0) {
       throw new ToolError(`The syntax audit does not admit ${relPath} or its Theorems module, so nothing is built:\n${admitted.problems.slice(0, 5).map((p) => `${p.relPath}: ${p.message}`).join('\n')}`);
@@ -159,9 +166,13 @@ function main() {
     const groundRange = [bytes(block, ground.start), bytes(block, ground.end)];
     const tool = leanContract.toolGroundingSpan(block, canonicalTool);
     const toolRange = tool && tool.matches ? [bytes(block, tool.start), bytes(block, tool.end)] : null;
-    const sites = JSON.parse(line[1]).filter((s) => !(s.start >= groundRange[0] && s.start < groundRange[1])
-      && !(toolRange && s.start >= toolRange[0] && s.start < toolRange[1])
-      && (!args.only || s.decl === args.only));
+    const authoredSites = JSON.parse(line[1]).filter((s) => !(s.start >= groundRange[0] && s.start < groundRange[1])
+      && !(toolRange && s.start >= toolRange[0] && s.start < toolRange[1]));
+    if (args.only && !authoredSites.some((s) => s.decl === args.only)) {
+      const named = [...new Set(authoredSites.map((s) => s.decl))];
+      throw new ToolError(`--only ${args.only}: no mutation site in a declaration of that name — the declarations with sites are ${named.join(', ') || 'none'}`, 2);
+    }
+    const sites = authoredSites.filter((s) => !args.only || s.decl === args.only);
 
     const results = [];
     for (const site of sites) {
