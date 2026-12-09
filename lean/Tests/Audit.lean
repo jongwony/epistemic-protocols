@@ -55,6 +55,7 @@ problem: `Bad.rests_on_cheat` depends on `Bad.cheat` — only `propext`, `Classi
 problem: `Bad.rests_on_sorry` uses `sorry`
 problem: guarantee `Bad.unrelated` states nothing about the contract — its statement mentions no declaration of `Tests.Fixture.Bad.Contract` or GROUND; a lemma it needs is `private`
 problem: `Bad.hidden_cheat` depends on `Bad.cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
+problem: `Bad.not` shadows `Bool.not` — the text names it `not`, so Lean reads the Theorems module's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `axiom Bad.never` is a judgment whose type has no `Nonempty` instance — declare one in `Tests.Fixture.Bad.Theorems`, so the judgment cannot assume what nothing inhabits
 problem: the `Nonempty` witness for `axiom Bad.tagOf` rests on `Bad.tagOf` — a witness may name a judgment's type or predicate, and otherwise rests only on `propext`, `Classical.choice`, `Quot.sound`
 -/
@@ -84,6 +85,7 @@ problem: `Bad.rests_on_cheat` depends on `Bad.cheat` — only `propext`, `Classi
 problem: `Bad.rests_on_sorry` uses `sorry`
 problem: guarantee `Bad.unrelated` states nothing about the contract — its statement mentions no declaration of `Tests.Fixture.Bad.Contract` or GROUND; a lemma it needs is `private`
 problem: `Bad.hidden_cheat` depends on `Bad.cheat` — only `propext`, `Classical.choice`, `Quot.sound` and the block's own judgments are admitted
+problem: `Bad.not` shadows `Bool.not` — the text names it `not`, so Lean reads the Theorems module's declaration where the runtime reader reads the one it knows by that name; rename it
 problem: `axiom Bad.never` is a judgment whose type has no `Nonempty` instance — declare one in `Tests.Fixture.Bad.Theorems`, so the judgment cannot assume what nothing inhabits
 problem: the `Nonempty` witness for `axiom Bad.tagOf` rests on `Bad.tagOf` — a witness may name a judgment's type or predicate, and otherwise rests only on `propext`, `Classical.choice`, `Quot.sound`
 -/

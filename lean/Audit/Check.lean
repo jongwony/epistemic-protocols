@@ -174,7 +174,7 @@ def bareNames (env : Environment) (n : Name) : Array Name := Id.run do
     apart: a declaration of another type can still elaborate at a use the core one fits. Which name
     a reader already knows is not something the environment shows, so every shadow is reported and
     renamed. -/
-def auditShadowing (module : Name) (decls : Array (Name × ConstantInfo)) :
+def auditShadowing (module : Name) (owner : String) (decls : Array (Name × ConstantInfo)) :
     MetaM (Array String) := do
   let env ← getEnv
   let mut problems : Array String := #[]
@@ -189,7 +189,7 @@ def auditShadowing (module : Name) (decls : Array (Name × ConstantInfo)) :
       for o in openedNamespaces do
         if env.contains (o ++ bare) && o ++ bare != user then candidates := candidates.push (o ++ bare)
       unless candidates.isEmpty do
-        problems := problems.push s!"`{user}` shadows {showNames candidates} — the text names it `{bare}`, so Lean reads the contract's declaration where the runtime reader reads the one it knows by that name; rename it"
+        problems := problems.push s!"`{user}` shadows {showNames candidates} — the text names it `{bare}`, so Lean reads {owner} declaration where the runtime reader reads the one it knows by that name; rename it"
         break
   return problems
 
@@ -230,7 +230,7 @@ def auditTarget (u : Target) : MetaM Report := do
   r := { r with judgments := judgments.map toString }
   if u.groundsOperations then
     r := { r with problems := r.problems ++ (← auditGrounding u contractDecls) }
-  r := { r with problems := r.problems ++ (← auditShadowing u.contract contractDecls) }
+  r := { r with problems := r.problems ++ (← auditShadowing u.contract "the contract's" contractDecls) }
 
   -- The Theorems module: public theorems are the guarantees, private ones helpers; it adds no
   -- axiom and no public definition, and every declaration rests only on allowed axioms and the
@@ -268,6 +268,11 @@ def auditTarget (u : Target) : MetaM Report := do
       if isWitness then r := { r with witnesses := r.witnesses.push (userName n).toString }
       else if !isPrivateName n then
         r := { r with problems := r.problems.push s!"`{n}` is a public definition in `{u.theorems}` — a definition of the contract lives in the block; a helper is `private`" }
+
+  -- A Theorems module's declarations, private helpers included, are read for shadowing as the
+  -- contract's are: a guarantee that writes a helper's name states something about the helper
+  -- while it reads as a statement about the core declaration of that name.
+  r := { r with problems := r.problems ++ (← auditShadowing u.theorems "the Theorems module's" theoremDecls) }
 
   if u.judgmentsAllowed && r.guarantees.isEmpty then
     r := { r with problems := r.problems.push s!"`{u.theorems}` states no public theorem — the contract's guarantees are its public theorems" }

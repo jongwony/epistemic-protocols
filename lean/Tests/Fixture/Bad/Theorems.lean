@@ -19,6 +19,9 @@ private theorem hidden_cheat : False := cheat
 
 def publicDef : Nat := 0
 
+-- A private helper named like the core `not`: a guarantee writing `not` would mean the helper.
+private def not (b : Bool) : Bool := b
+
 /-- An underscore-prefixed name hides nothing from the audit. -/
 axiom _cheat : False
 
