@@ -79,6 +79,11 @@ protected def id (n : Nat) : Nat := n
 structure Classical where
   em : Nat
 
+-- A field of a `private` structure: `Packet.id` is reached through the structure's private
+-- name, so its field is not the bare `id`, and nothing is shadowed.
+private structure Packet where
+  id : Nat
+
 -- A method on the block's copy of a GROUND alias: in a generated module `Context` is
 -- `Ground.Context`, an alias of `List`, so the method is read like `Ctx.length` above.
 open Ground in

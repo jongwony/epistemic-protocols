@@ -168,9 +168,11 @@ def resolvePrefix (env : Environment) (ns p : Name) : Option Name :=
 
 /-- Whether `p` names a constant as the block declares it. The generated module replaces the
     block's copy of GROUND with `open Ground`, so a type the block declares as `ns.x` is the
-    constant `o.x` there for a namespace `o` blocks open. -/
-def constantPrefix (env : Environment) (ns p : Name) : Bool :=
-  (resolvePrefix env ns p).isSome
+    constant `o.x` there for a namespace `o` blocks open. A `private` declaration of `module` is
+    the constant its private name carries, as Lean resolves it inside that module. -/
+def constantPrefix (env : Environment) (ns p : Name) (module : Name := .anonymous) : Bool :=
+  (resolvePrefix env ns p).isSome ||
+    (!module.isAnonymous && env.contains (Name.mkNum (`_private ++ module) 0 ++ p))
 
 
 /-- The spellings of `n` the shadowing rule reads as written bare: the suffix of `n` after each of
@@ -179,11 +181,11 @@ def constantPrefix (env : Environment) (ns p : Name) : Bool :=
     name, and a prefix that is no constant is a namespace; inside either the rest is written bare.
     A constant prefix — a type, a structure, an instance — is reached qualified or by dot notation,
     so only its own suffix is not read; the walk goes on to the prefixes above it. -/
-def bareNames (env : Environment) (ns n : Name) : Array Name := Id.run do
+def bareNames (env : Environment) (ns n : Name) (module : Name := .anonymous) : Array Name := Id.run do
   let mut out := #[]
   let mut p := n.getPrefix
   for _ in [0:n.getNumParts] do
-    unless p != ns && constantPrefix env ns p do
+    unless p != ns && constantPrefix env ns p module do
       out := out.push (n.replacePrefix p .anonymous)
     if p.isAnonymous then break
     p := p.getPrefix
@@ -262,7 +264,7 @@ def auditShadowing (ns module : Name) (owner : String) (decls : Array (Name × C
     | .unknown =>
       problems := problems.push s!"`{user}` is a method on `{user.getPrefix}`, which still unfolds after 8 steps — the audit cannot tell which `{user.getString!}` dot notation reaches; declare the method on a structure or inductive, or shorten the chain"
     | .none => pure ()
-    for bare in bareNames env ns user do
+    for bare in bareNames env ns user module do
       -- A `protected` declaration is never reached by its last component alone.
       if bare.getNumParts == 1 && isProtected env n then continue
       let mut candidates : Array Name := #[]
