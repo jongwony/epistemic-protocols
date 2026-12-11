@@ -4,7 +4,7 @@ Use this document to distinguish evidence from authority, identify who may settl
 
 ## Recognition over Recall (Axiom)
 
-Present decision-relevant alternatives with their different post-selection states visible before choice. The person can evaluate, extend, or replace the framing; their response supplies the answer. This applies to gates, nudges, and other outputs that shape a decision, including a decision about the reasoning itself.
+Present decision-relevant alternatives with their different post-selection states visible before choice. Whether an alternative works belongs to that state: lead with the alternatives an observation has shown to work, even when that narrows what is offered; one still untested, or refuted, follows them with that standing stated rather than beside them as an equal. The person can evaluate, extend, or replace the framing; their response supplies the answer. This applies to gates, nudges, and other outputs that shape a decision, including a decision about the reasoning itself.
 
 ## Detection with Authority (Axiom)
 
