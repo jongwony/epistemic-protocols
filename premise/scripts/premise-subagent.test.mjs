@@ -68,7 +68,7 @@ test("another event, an unresolved root, or a malformed payload renders nothing"
   }
 });
 
-test("the script exits 0 on an empty stdin and delivers from a sibling premise/", () => {
+test("the script exits 0 on an empty stdin and delivers from its own plugin root", () => {
   const empty = spawnSync(process.execPath, [SCRIPT], { input: "", encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: "/nonexistent", CLAUDE_PLUGIN_ROOT: "/nonexistent" } });
   assert.equal(empty.status, 0);
   assert.equal(empty.stdout, "");

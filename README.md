@@ -136,7 +136,7 @@ Context-driven protocol routing. A session-start hook places the two protocols t
 
 > **Experimental.** The hook set and the injected wording can change between releases — see [premise/README.md](./premise/README.md) before depending on either.
 
-The collaboration premises the protocols rest on, with the hooks that deliver their index. A session-start hook places one line per premise document — its absolute path, its lead clause in the document's own words, and the moments it governs — at the head of context, once per context epoch; a fresh subagent gets the same index at its start, and a tool call the matcher can see is a premise's moment — an edit to an instruction surface, work handed to another agent — gets that premise's line again. The document itself is read when its moment arrives. The documents ship inside the plugin, so the index resolves wherever the host places the plugin's directory.
+The collaboration premises the protocols rest on, with the hooks that deliver their index. A session-start hook places one line per premise document — its absolute path, its lead clause in the document's own words, and the moments it governs — at the head of context, once per context epoch; a fresh subagent gets the same index at its start. The document itself is read when its moment arrives. The documents ship inside the plugin, so the index resolves wherever the host places the plugin's directory.
 
 </details>
 

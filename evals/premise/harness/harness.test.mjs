@@ -314,7 +314,7 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     assert.ok(prepared.checks.length > 0);
     for (const p of Object.values(prepared.plugins)) {
       const premiseHooks = JSON.parse(fs.readFileSync(path.join(p.premiseDir, "hooks", "hooks.json"), "utf8"));
-      assert.ok(!premiseHooks.hooks.SessionStart && premiseHooks.hooks.PreToolUse && premiseHooks.hooks.SubagentStart);
+      assert.deepEqual(Object.keys(premiseHooks.hooks), ["SubagentStart"]);
       const routeHooks = JSON.parse(fs.readFileSync(path.join(p.routeDir, "hooks", "hooks.json"), "utf8"));
       assert.deepEqual(Object.keys(routeHooks.hooks), []);
       assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")) && !fs.existsSync(path.join(p.premiseDir, "evals")));

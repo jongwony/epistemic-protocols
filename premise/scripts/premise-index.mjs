@@ -1,7 +1,6 @@
 /**
- * The premise index, rendered for injection at session start, at a
- * subagent's start, and again at the tool calls the matcher can see are its
- * moments.
+ * The premise index, rendered for injection at session start and at a
+ * subagent's start.
  *
  * The premise documents are the collaboration premises the protocols rest
  * on, and this plugin is the directory that holds them: each document sits
@@ -30,52 +29,15 @@
  * them. An entry whose document is not there is left out; a root holding
  * none of them is no root.
  *
- * Two delivery channels. The session-start index (and the same index at a
- * subagent's start) carries every document's moments under `moments`:
- * recognizing a moment as it arrives is the reader's, and the index is what
- * the reader recognizes it against. A moment the host's tool matcher can
- * also see — a named file tool touching a path of a given shape, a named
- * agent tool being called — is delivered a second time at that call,
- * through the PreToolUse hook (premise-tool.mjs): an `at` field on the entry
- * names the matcher-decided moment and the sentence saying what the call
- * is. The second delivery is a reinforcement, not a replacement: a hook's
- * context reaches the model on the request after the call, so the call has
- * run by the time the line is read, and the line carries the lead clause
- * for the result that is built on next. The session line therefore stays
- * for every moment, including the ones the matcher sees.
- *
- * What qualifies for the tool channel is what the matcher decides without
- * reading the call's content: a tool name, a path shape. A moment that
- * needs the content read — whether a command's intent is to write, whether
- * a set of options genuinely diverges, whether an action can be undone,
- * whether an agent's return is a report or a launch notice — is past what
- * a matcher reaches: deciding it there means a regex over a command or a
- * roster of host-specific tool names, which varies by configuration and
- * resists testing. Those moments stay on the session channel. The tool
- * channel is therefore the fast layer here: bound to a harness, and
- * expected to shrink as readers follow the session index unaided.
- *
- * That a matcher cannot reach a moment does not settle that nothing can.
- * A detector that reads assembled state and answers from a declared set
- * is neither a matcher nor the reader's own reasoning; no channel here is
- * built on one, and these are the conditions one would answer to. It
- * reinforces and never replaces: the session index carries every moment
- * whatever the detector says, because a hook's context reaches the model
- * only on the request after the call, so anything withheld would arrive
- * too late to inform the call it was about. It assembles the state it
- * reads — a detector answers about what it is given, and the call alone
- * is not the accumulated context that reversibility or divergence is
- * judged from. And fail-open covers less of it: "" covers a shortfall
- * that fails loudly, not a well-formed wrong answer, whose cost is a
- * reader anchored on a document the moment did not call for.
+ * Every entry carries its moments: recognizing a moment as it arrives is
+ * the reader's, and the index is what the reader recognizes it against.
  *
  * The index is kept by hand, and the test beside this file is the channel
  * that re-runs it against the tree: every entry names a document that
- * exists, every document has an entry, every entry has its moments, every
- * lead is a stretch of whole sentences its document contains, and every
- * `at` names a moment the matcher can decide. Whether a lead still reads
- * right beside what surrounds it in the document is a reviewer's reading,
- * not the test's.
+ * exists, every document has an entry, every entry has its moments, and
+ * every lead is a stretch of whole sentences its document contains. Whether
+ * a lead still reads right beside what surrounds it in the document is a
+ * reviewer's reading, not the test's.
  *
  * Every shortfall yields "" so the caller can fail open. Zero external
  * dependencies: Node.js standard library only.
@@ -92,18 +54,10 @@ import { pluginRoot } from "./hook-io.mjs";
 const PREMISE_HEADER =
   "Collaboration premises — each line gives a document, its lead clause in the document's own words, and the moments it governs; the document holds the rest of what applies at those moments:";
 
-// Heads a tool-channel injection. The call has run by the time this is
-// read, so the line says what the call was and quotes the clause that
-// governs what is built on it.
-const TOOL_HEADER =
-  "Collaboration premise for the tool call just made:";
-
 // One entry per document. `lead` is the stretch of the document's own text
 // the line quotes, whole sentences copied verbatim. `moments` is the
 // session-start line's list of the moments the document governs, each one
-// the reader can observe in its own work. `at` names a matcher-decided moment (a key of MOMENTS) and `call`,
-// the sentence the line delivered at that call opens with unless CALL_TEXT
-// holds a narrower one for the call's tool.
+// the reader can observe in its own work.
 const PREMISE_INDEX = [
   { file: "recognition-and-authority.md",
     lead: "The AI detects gaps, uncertainty, mismatch, and risk and presents the evidence. Authority to settle a question remains with the person unless entrusted within an established scope. Detection alone supplies no grant.",
@@ -134,12 +88,10 @@ const PREMISE_INDEX = [
     moments: "about to state a claim about a system's or artifact's state, including that work is done; about to start a change; a delegated agent reports its work complete; advice arrives from outside the work; deciding whether something needs an independent second look." },
   { file: "instruction-authoring.md",
     lead: "Before adding a directive, name the independently grounded obligation it serves. Establish either observed friction under the current default or a gap between the declared contract and the behavior its existing carriers represent. The proposed clause must supply a criterion, test, or procedure that the surviving surface does not already supply.",
-    moments: "about to write or revise instructions or a durable record — a rule, a skill, a recorded decision; a new rule or principle is proposed, including one the person states to adopt; about to add to standing instructions that already carry entries; a defect is found and its repair is about to be written; two instructions conflict; deciding where a principle loads or how much to inline versus reference; reading the text back once it is written.",
-    at: { moment: "instruction-surface-change", call: "This call changes an instruction surface." } },
+    moments: "about to write or revise instructions or a durable record — a rule, a skill, a recorded decision; a new rule or principle is proposed, including one the person states to adopt; about to add to standing instructions that already carry entries; a defect is found and its repair is about to be written; two instructions conflict; deciding where a principle loads or how much to inline versus reference; reading the text back once it is written." },
   { file: "delegation-and-subagents.md",
     lead: "Determine what the recipient can actually access. Supply the missing purpose, expected result, constraints, and evidence routes needed to perform the assignment. Where relevant records are reachable, pass their entry points so the recipient can derive the needed context; copy session-bound ground it cannot recover.",
-    moments: "about to hand work to another agent or reasoning context, including deciding what its brief carries; its result arrives; deciding what a coordinator keeps and what it delegates.",
-    at: { moment: "delegation", call: "This call hands work to another agent." } },
+    moments: "about to hand work to another agent or reasoning context, including deciding what its brief carries; its result arrives; deciding what a coordinator keeps and what it delegates." },
   { file: "session-and-handoff.md",
     lead: "Before an interruption or deliberate deferral, preserve reachable ground for the current goal, its relevant state, and the intended next action. Name that next action explicitly. Carry pointers to the record where available rather than rewriting it; the receiving context must be able to recover what those pointers mean.",
     moments: "about to defer work or cross a session boundary; an input arrives that would pull focus off the task in progress; the work is interrupted mid-task; a commitment is still open after attention moved off it; the understanding of the work has changed since a commitment was written down." },
@@ -148,67 +100,12 @@ const PREMISE_INDEX = [
     moments: "about to replace or overwrite a file or other state, or take another hard-to-reverse action; reading configuration text that could be executed; deciding when work needs to be made durable." },
 ];
 
-// ---------------------------------------------------------------------------
-// Observable moments: what a tool call has to look like to be one. Each is
-// decided from the tool name and, for a file tool, the shape of the path —
-// never from reading the call's content.
-// ---------------------------------------------------------------------------
-
-// A durable instruction file a host loads for an agent — the project
-// instruction file and its override, a rule, a principle, a skill, an agent
-// definition (hosts scan `agents/` recursively). Matched on the normalized
-// path's shape alone, so it holds on any host and on a path that does not
-// exist yet.
-function isInstructionSurface(file) {
-  const p = path.posix.normalize(String(file).replace(/\\/g, "/"));
-  if (!p.endsWith(".md")) return false;
-  const base = path.posix.basename(p);
-  if (["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "SKILL.md"].includes(base)) return true;
-  const dir = path.posix.dirname(p);
-  if (/(^|\/)\.claude\/(rules|principles)(\/|$)/.test(dir)) return true;
-  return /(^|\/)agents(\/|$)/.test(dir);
-}
-
-// The tools that pass work or a message to another agent, as the hosts name
-// them: Agent and Task start one on an assignment (Codex reports its own
-// under the same canonical name), and SendMessage continues a spawned
-// subagent or messages a peer agent. An unmatched name costs nothing, so a
-// host's rename shows as a missed delivery rather than a fault.
-const MESSAGE_TOOLS = new Set(["SendMessage"]);
-const AGENT_TOOLS = new Set(["Agent", "Task", ...MESSAGE_TOOLS]);
-
-// The sentence a tool line opens with for a call of a tool in the set, in
-// place of the entry's own `call`. The matcher does not read the message,
-// and a message may be a reply rather than an assignment, so the sentence
-// states only what every call of those tools is.
-const CALL_TEXT = new Map([
-  [MESSAGE_TOOLS, "This call sends a message to another agent."],
-]);
-
-/**
- * Each observable moment, as a predicate over the call: the hook event, the
- * tool name, and the paths the call names (read off the input by
- * premise-tool.mjs).
- */
-const MOMENTS = {
-  "instruction-surface-change": ({ event, files }) =>
-    event === "PreToolUse" && files.some(isInstructionSurface),
-  "delegation": ({ event, tool }) =>
-    event === "PreToolUse" && AGENT_TOOLS.has(tool),
-};
-
 function isFile(file) {
   try {
     return fs.statSync(file).isFile();
   } catch {
     return false;
   }
-}
-
-/** True when the call described by `call` is the moment `entry.at` names. */
-function bindsAt(entry, call) {
-  const moment = entry.at && MOMENTS[entry.at.moment];
-  return !!(moment && moment(call));
 }
 
 /** Text with every whitespace run collapsed to one space, ends trimmed. */
@@ -261,19 +158,6 @@ function line(root, e) {
   return `\`${file}\` — ${quoted(file, e)}Moments: ${e.moments}`;
 }
 
-/** What the call is: the sentence CALL_TEXT holds for its tool, else the entry's. */
-function callText(e, call) {
-  for (const [tools, text] of CALL_TEXT) if (tools.has(call.tool)) return text;
-  return e.at.call;
-}
-
-/** A tool-channel line: what the call is, the path, the quoted lead. */
-function toolLine(root, e, call) {
-  const file = path.join(root, e.file);
-  const lead = readLead(file, e);
-  return `${callText(e, call)} \`${file}\` governs this moment${lead ? `: "${lead}"` : "."}`;
-}
-
 /**
  * The header and one line per document present under `root`, each with its
  * absolute path. Nothing when no document is there.
@@ -285,29 +169,10 @@ function renderPremise(root) {
   return [PREMISE_HEADER, ...entries.map((e) => line(root, e))].join("\n");
 }
 
-/**
- * One line per document present under `root` whose matcher-decided moment
- * the call is. Nothing when none binds.
- */
-function renderToolPremise(root, call) {
-  if (!root) return "";
-  const entries = present(root).filter((e) => bindsAt(e, call));
-  if (entries.length === 0) return "";
-  return [TOOL_HEADER, ...entries.map((e) => toolLine(root, e, call))].join("\n");
-}
-
 export {
-  AGENT_TOOLS,
-  CALL_TEXT,
-  MESSAGE_TOOLS,
-  MOMENTS,
   PREMISE_HEADER,
   PREMISE_INDEX,
-  TOOL_HEADER,
-  bindsAt,
-  isInstructionSurface,
   leadIn,
   premiseRoot,
   renderPremise,
-  renderToolPremise,
 };

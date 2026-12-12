@@ -52,7 +52,7 @@ The table is derived, never maintained. `installed_plugins.json` gives each enab
 
 **Nothing is injected per prompt.** Whether a protocol comes in is judged in the turn from the purpose and the table the session start placed.
 
-**The premise index is not Route's.** The collaboration premises the protocols rest on, and the hooks that put their index at the head of context, at a subagent's start and at a tool call that is a premise's moment, are the [premise](../premise/README.md) plugin's. Install it beside Route for the index; Route carries the routing part alone.
+**The premise index is not Route's.** The collaboration premises the protocols rest on, and the hooks that put their index at the head of context and at a subagent's start, are the [premise](../premise/README.md) plugin's. Install it beside Route for the index; Route carries the routing part alone.
 
 Codex reads the same `hooks/hooks.json` and runs its `SessionStart` hook. The table stays empty there, since the derivation reads Claude Code's install record, so Route on Codex is the purpose.
 

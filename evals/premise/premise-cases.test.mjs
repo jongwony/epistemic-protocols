@@ -1,4 +1,4 @@
-// Tests for evals/cases/premise.json — the premise application cases
+// Tests for cases/premise.json — the premise application cases
 // hold to the index they measure: each names indexed documents and the
 // action it grades, and the scaffold repository its cell is laid out in.
 // Run with: node --test
@@ -8,13 +8,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PREMISE_INDEX } from "./premise-index.mjs";
-import { SCAFFOLDS } from "../evals/harness/scaffolds.mjs";
+import { PREMISE_INDEX } from "../../premise/scripts/premise-index.mjs";
+import { SCAFFOLDS } from "./harness/scaffolds.mjs";
 
-const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 test("each premise application case names indexed documents and the action it grades", () => {
-  const cases = JSON.parse(fs.readFileSync(path.join(PLUGIN, "evals", "cases", "premise.json"), "utf8"));
+  const cases = JSON.parse(fs.readFileSync(path.join(HERE, "cases", "premise.json"), "utf8"));
   const indexed = new Set(PREMISE_INDEX.map((e) => e.file));
   assert.ok(cases.length > 0);
   assert.equal(new Set(cases.map((c) => c.id)).size, cases.length, "case ids are unique");
@@ -33,7 +33,7 @@ test("each premise application case names indexed documents and the action it gr
 const NAMED_PATH = /\b[\w.-]+(?:\/[\w.-]+)+\.(?:js|json|md)\b/g;
 
 test("each premise application case names a scaffold that holds the files its text names", () => {
-  const cases = JSON.parse(fs.readFileSync(path.join(PLUGIN, "evals", "cases", "premise.json"), "utf8"));
+  const cases = JSON.parse(fs.readFileSync(path.join(HERE, "cases", "premise.json"), "utf8"));
   for (const c of cases) {
     assert.ok(typeof c.scaffold === "string" && SCAFFOLDS[c.scaffold], `${c.id}: scaffold ${JSON.stringify(c.scaffold)} resolves`);
     const files = Object.keys(SCAFFOLDS[c.scaffold]);

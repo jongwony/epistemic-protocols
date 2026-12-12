@@ -4,16 +4,14 @@
  * anything runs.
  *
  * An arm varies the premise delivery and nothing else. Every arm loads the
- * same plugin copy layout, the same protocol plugins and the same tool
- * matcher; what differs is what the premise copy's
- * `premise-index.mjs` renders:
+ * same plugin copy layout and the same protocol plugins; what differs is
+ * what the premise copy's `premise-index.mjs` renders:
  *
- *   none     — no premise index at session start, and no premise line at a
- *              tool call: the premise root resolves to nothing.
+ *   none     — no premise index at session start or at a subagent's start:
+ *              the premise root resolves to nothing.
  *   paths    — the index with each document's path and moments, without the
- *              lead clause; tool lines name the document without quoting it.
- *              The header line is kept as shipped, so the lead is the one
- *              thing that differs.
+ *              lead clause. The header line is kept as shipped, so the lead
+ *              is the one thing that differs.
  *   shipped  — the plugin as it ships.
  *   clause   — the shipped plugin, plus the governing documents' lead clauses
  *              handed in by the runner beside the graded prompt (see
@@ -23,9 +21,9 @@
  * An ablation of the shipped delivery:
  *
  *   lead-only — each index line is the quoted lead alone, without the
- *               document's path and moments; the header line and the tool
- *               lines stay as shipped, so the session line's form is the one
- *               thing that differs.
+ *               document's path and moments; the header line stays as
+ *               shipped, so the session line's form is the one thing that
+ *               differs.
  *
  * The session-start context is not delivered by the copy's hook at run time.
  * A cell seeds it at the head of a stored conversation and resumes that
@@ -36,7 +34,7 @@
  * against a render-only install record — Route's routing entry, then the
  * premise index entry (SESSION_ENTRIES) — so the head is seeded as the two
  * contexts the host would attach, each under its own size cap. SubagentStart
- * and PreToolUse stay registered as shipped.
+ * stays registered as shipped.
  *
  * A variant that renders the same text as the one it is meant to differ from
  * would run one treatment under two names, so `checkVariants` refuses the run
@@ -49,7 +47,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { PREMISE_HEADER, PREMISE_INDEX, TOOL_HEADER, leadIn } from "../../scripts/premise-index.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX, leadIn } from "../../../premise/scripts/premise-index.mjs";
 import { TABLE_HEADER, readPurpose } from "../../../route/scripts/route-protocols.mjs";
 
 // The SessionStart entries a session opens with, in the order a cell seeds
@@ -178,9 +176,8 @@ function runHook(plugin, dir, script, payload, env) {
 /**
  * What a set of plugin copies delivers: the session-start contexts —
  * `sessionParts`, one per entry in SESSION_ENTRIES, and `session`, the same
- * parts joined for the checks that read the head as a whole — the
- * tool-channel lines at a delegation and at an instruction-surface edit, and
- * the subagent-start context.
+ * parts joined for the checks that read the head as a whole — and the
+ * subagent-start context.
  */
 function renderPlugin(plugin, env) {
   const start = { hook_event_name: "SessionStart", source: "startup" };
@@ -188,10 +185,6 @@ function renderPlugin(plugin, env) {
   return {
     sessionParts,
     session: sessionParts.filter(Boolean).join("\n"),
-    tool: {
-      delegation: runHook(plugin, "premiseDir", "premise-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x" } }, env),
-      instruction: runHook(plugin, "premiseDir", "premise-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/x/skills/a/SKILL.md" } }, env),
-    },
     subagent: runHook(plugin, "premiseDir", "premise-subagent.mjs", { hook_event_name: "SubagentStart", agent_type: "general-purpose" }, env),
   };
 }
@@ -203,16 +196,6 @@ function leadsIn(premiseDir) {
     try { text = fs.readFileSync(path.join(premiseDir, e.file), "utf8"); } catch {}
     return { file: e.file, lead: leadIn(text, e.lead) };
   });
-}
-
-/**
- * Whether two copies render the same, reading each copy's own premise path
- * as one placeholder: every copy resolves its premise root to its own
- * directory, so the absolute paths differ even where nothing else does.
- */
-function sameAs(a, pa, b, pb) {
-  const norm = (v, p) => JSON.stringify(v).split(p.premiseDir).join("<premise>");
-  return norm(a, pa) === norm(b, pb);
 }
 
 /**
@@ -233,8 +216,6 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
   check(leads.length === PREMISE_INDEX.length, `shipped: every indexed document's lead is found in its premise copy (${leads.length} of ${PREMISE_INDEX.length})`);
   check(shipped.session.includes(PREMISE_HEADER), "shipped: session context carries the premise index");
   check(leads.every((l) => shipped.session.includes(l.lead)), "shipped: session context quotes every lead");
-  check(shipped.tool.delegation.startsWith(TOOL_HEADER) && hasLead(shipped.tool.delegation), "shipped: a delegation call gets a tool line quoting its lead");
-  check(shipped.tool.instruction.startsWith(TOOL_HEADER) && hasLead(shipped.tool.instruction), "shipped: an instruction-surface edit gets a tool line quoting its lead");
   check(shipped.subagent.includes(PREMISE_HEADER), "shipped: a subagent gets the premise index");
   if (expectTable) check(shipped.sessionParts[0].includes(TABLE_HEADER), "shipped: session context carries the deficit table");
   const purpose = readPurpose(plugins["as-shipped"].routeDir);
@@ -247,7 +228,6 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(r.session !== shipped.session, "none: session context differs from shipped");
       check(!r.session.includes(PREMISE_HEADER) && !hasLead(r.session), "none: session context carries no premise index");
       check(r.session.trim() === shipped.sessionParts[0].trim(), "none: session context is the shipped routing part alone");
-      check(r.tool.delegation === "" && r.tool.instruction === "", "none: no tool-channel premise line");
       check(r.subagent === "", "none: no subagent premise index");
     } else if (arm === "paths") {
       check(r.session !== shipped.session, "paths: session context differs from shipped");
@@ -256,8 +236,6 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(PREMISE_INDEX.every((e) => r.session.includes(e.moments)), "paths: every document's moments are listed");
       check(!hasLead(r.session), "paths: session context quotes no lead");
       check(r.sessionParts[0] === shipped.sessionParts[0], "paths: routing part identical to shipped");
-      check(r.tool.delegation !== shipped.tool.delegation && r.tool.delegation.startsWith(TOOL_HEADER) && !hasLead(r.tool.delegation), "paths: delegation tool line names the document without its lead");
-      check(r.tool.instruction !== shipped.tool.instruction && r.tool.instruction.startsWith(TOOL_HEADER) && !hasLead(r.tool.instruction), "paths: instruction-surface tool line names the document without its lead");
       check(r.subagent !== shipped.subagent && !hasLead(r.subagent), "paths: subagent index without leads");
     } else if (arm === "lead-only") {
       const p = plugins["lead-only"];
@@ -267,7 +245,6 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(!r.session.includes(p.premiseDir), "lead-only: session context names no document path");
       check(PREMISE_INDEX.every((e) => !r.session.includes(e.moments)), "lead-only: session context lists no moments");
       check(r.sessionParts[0] === shipped.sessionParts[0], "lead-only: routing part identical to shipped");
-      check(sameAs(r.tool, p, shipped.tool, plugins["as-shipped"]), "lead-only: tool lines as shipped");
       check(!r.subagent.includes(p.premiseDir) && leads.every((l) => r.subagent.includes(l.lead)), "lead-only: subagent index is leads alone");
     } else if (arm === "shipped" || arm === "clause") {
       check(r === shipped, `${arm}: renders as shipped`);

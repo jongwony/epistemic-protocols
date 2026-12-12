@@ -10,16 +10,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MOMENTS,
   PREMISE_HEADER,
   PREMISE_INDEX,
-  TOOL_HEADER,
-  bindsAt,
-  isInstructionSurface,
   leadIn,
   premiseRoot,
   renderPremise,
-  renderToolPremise,
 } from "./premise-index.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -44,7 +39,6 @@ function cleanup(host) {
 }
 
 const FIRST = PREMISE_INDEX[0].file;
-const TOOL = PREMISE_INDEX.filter((e) => e.at);
 
 // ---------------------------------------------------------------------------
 // Resolution
@@ -122,27 +116,9 @@ test("an entry whose document is absent is left out; the rest go out", () => {
 test("a null or empty root renders as nothing", () => {
   assert.equal(renderPremise(null), "");
   assert.equal(renderPremise("/nonexistent/premise"), "");
-  const call = { event: "PreToolUse", tool: "Edit", files: ["/p/CLAUDE.md"] };
-  assert.equal(renderToolPremise(null, call), "");
-  assert.equal(renderToolPremise("/nonexistent/premise", call), "");
 });
 
-test("the tool channel renders the entries whose moment the call is, under its header", () => {
-  const host = makeHost();
-  try {
-    const root = premiseRoot(host.env);
-    const out = renderToolPremise(root, { event: "PreToolUse", tool: "Edit", files: ["/p/src/a.js", "/p/CLAUDE.md"] }).split("\n");
-    assert.equal(out[0], TOOL_HEADER);
-    const surface = TOOL.filter((e) => e.at.moment === "instruction-surface-change");
-    assert.deepEqual(out.slice(1), surface.map((e) => `${e.at.call} \`${path.join(root, e.file)}\` governs this moment.`));
-    assert.equal(renderToolPremise(root, { event: "PreToolUse", tool: "Edit", files: ["/p/src/a.js"] }), "");
-    assert.equal(renderToolPremise(root, { event: "PostToolUse", tool: "Agent", files: [] }), "");
-  } finally {
-    cleanup(host);
-  }
-});
-
-test("a lead the document contains is quoted on both channels in its own words", () => {
+test("a lead the document contains is quoted in its own words", () => {
   const host = makeHost();
   try {
     const root = premiseRoot(host.env);
@@ -156,15 +132,12 @@ test("a lead the document contains is quoted on both channels in its own words",
     PREMISE_INDEX.forEach((e, i) => {
       assert.equal(lines[1 + i], `\`${path.join(root, e.file)}\` — "${e.lead}" Moments: ${e.moments}`);
     });
-    const out = renderToolPremise(root, { event: "PreToolUse", tool: "Agent", files: [] }).split("\n");
-    const delegation = TOOL.filter((e) => e.at.moment === "delegation");
-    assert.deepEqual(out.slice(1), delegation.map((e) => `${e.at.call} \`${path.join(root, e.file)}\` governs this moment: "${e.lead}"`));
   } finally {
     cleanup(host);
   }
 });
 
-test("a document that does not say the lead gets its line on both channels, unquoted", () => {
+test("a document that does not say the lead gets its line, unquoted", () => {
   // A premise checkout at another version may have reworded or dropped the
   // clause; the line then goes out without words the document does not hold.
   const host = makeHost();
@@ -179,15 +152,6 @@ test("a document that does not say the lead gets its line on both channels, unqu
     PREMISE_INDEX.forEach((e, i) => {
       assert.equal(lines[1 + i], `\`${path.join(root, e.file)}\` — Moments: ${e.moments}`);
     });
-    for (const call of [
-      { event: "PreToolUse", tool: "Agent", files: [] },
-      { event: "PreToolUse", tool: "Edit", files: ["/p/CLAUDE.md"] },
-    ]) {
-      const out = renderToolPremise(root, call).split("\n");
-      const bound = TOOL.filter((e) => bindsAt(e, call));
-      assert.ok(bound.length > 0);
-      assert.deepEqual(out.slice(1), bound.map((e) => `${e.at.call} \`${path.join(root, e.file)}\` governs this moment.`));
-    }
   } finally {
     cleanup(host);
   }
@@ -201,24 +165,6 @@ test("a lead is found only where the document holds it, whitespace runs aside", 
   assert.equal(leadIn("a b c", "   "), "");
   assert.equal(leadIn(undefined, "a"), "");
   assert.equal(leadIn("a", undefined), "");
-});
-
-test("an instruction surface is recognized by path shape, on any host", () => {
-  for (const f of [
-    "CLAUDE.md", "/h/.claude/CLAUDE.md", "/p/AGENTS.md", "/p/AGENTS.override.md", "/p/CLAUDE.local.md",
-    "/p/.claude/rules/r.md", "/p/.claude/rules/deep/r.md", "/p/.claude/principles/p.md",
-    "/p/plug/skills/x/SKILL.md", "/p/plug/agents/a.md", "/p/plug/agents/review/security.md",
-    "C:\\p\\.claude\\rules\\r.md",
-  ]) assert.ok(isInstructionSurface(f), f);
-  for (const f of [
-    "/p/README.md", "/p/docs/rules.md", "/p/src/agents/a.js", "/p/.claude/settings.json",
-    "/p/premise/instruction-authoring.md", "/p/agents-notes.md",
-    // A path that leaves the rules directory is judged where it resolves.
-    "/p/.claude/rules/../../docs/notes.md",
-  ]) assert.ok(!isInstructionSurface(f), f);
-  const call = { event: "PreToolUse", tool: "Edit", files: ["/p/CLAUDE.md"] };
-  assert.ok(bindsAt(TOOL.find((e) => e.at.moment === "instruction-surface-change"), call));
-  assert.ok(!bindsAt(PREMISE_INDEX.find((e) => !e.at), call));
 });
 
 // ---------------------------------------------------------------------------
@@ -240,17 +186,8 @@ test("the index and the premise directory name the same documents", () => {
   assert.deepEqual(indexed, shipped);
   for (const e of PREMISE_INDEX) {
     assert.ok(typeof e.moments === "string" && e.moments.trim().endsWith("."), `${e.file}: an entry states the moments it is for`);
-    if (e.at) {
-      assert.ok(MOMENTS[e.at.moment], `${e.file}: names a moment the matcher can decide`);
-      assert.ok(typeof e.at.call === "string" && e.at.call.trim().endsWith("."), `${e.file}: the tool line says what the call is`);
-    }
   }
   assert.equal(new Set(indexed).size, indexed.length, "no document is indexed twice");
-  assert.ok(TOOL.length > 0, "the tool channel carries at least one entry");
-  // Every observable moment the hook defines is some document's moment.
-  for (const m of Object.keys(MOMENTS)) {
-    assert.ok(TOOL.some((e) => e.at.moment === m), `${m}: a moment no entry names is dead`);
-  }
 });
 
 test("every entry's lead is whole sentences its document says verbatim", () => {

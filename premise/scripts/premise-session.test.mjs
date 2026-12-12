@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PREMISE_HEADER, PREMISE_INDEX, TOOL_HEADER } from "./premise-index.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX } from "./premise-index.mjs";
 import { buildContext, render } from "./premise-session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,13 +49,13 @@ test("render on empty or malformed stdin with no documents answers with nothing"
   }
 });
 
-test("hooks.json registers the session, subagent and tool scripts, and nothing a host rejects", () => {
+test("hooks.json registers the session and subagent scripts and no other event, and nothing a host rejects", () => {
   const hooks = JSON.parse(fs.readFileSync(HOOKS, "utf8"));
   assert.deepEqual(Object.keys(hooks).sort(), ["description", "hooks"], "Codex rejects any other top-level key");
   const commands = (event) => (hooks.hooks[event] || []).flatMap((g) => g.hooks.map((h) => h.command));
   assert.deepEqual(commands("SessionStart"), [`node "\${CLAUDE_PLUGIN_ROOT}/scripts/premise-session.mjs"`]);
   assert.deepEqual(commands("SubagentStart"), [`node "\${CLAUDE_PLUGIN_ROOT}/scripts/premise-subagent.mjs"`]);
-  assert.deepEqual(commands("PreToolUse"), [`node "\${CLAUDE_PLUGIN_ROOT}/scripts/premise-tool.mjs"`]);
+  assert.deepEqual(Object.keys(hooks.hooks).sort(), ["SessionStart", "SubagentStart"]);
 });
 
 test("the plugin directory alone delivers the whole index through every hook", () => {
@@ -65,10 +65,7 @@ test("the plugin directory alone delivers the whole index through every hook", (
   const host = fs.mkdtempSync(path.join(os.tmpdir(), "premise-alone-"));
   const copy = path.join(host, "synced", "premise");
   try {
-    fs.cpSync(PLUGIN, copy, {
-      recursive: true,
-      filter: (src) => path.relative(PLUGIN, src).split(path.sep)[0] !== "evals",
-    });
+    fs.cpSync(PLUGIN, copy, { recursive: true });
     const env = { ...process.env, CLAUDE_PLUGIN_ROOT: copy, CLAUDE_CONFIG_DIR: path.join(host, "nonexistent"), HOME: path.join(host, "nonexistent") };
     const scripts = path.join(copy, "scripts");
     const inCopy = (text) => [...text.matchAll(/^`([^`]+)`/gm)].every((m) => m[1].startsWith(copy + path.sep) && fs.existsSync(m[1]));
@@ -84,18 +81,6 @@ test("the plugin directory alone delivers the whole index through every hook", (
 
     const subagent = contextOf(runScript(path.join(scripts, "premise-subagent.mjs"), { hook_event_name: "SubagentStart", agent_type: "general-purpose" }, env));
     assert.equal(subagent, session);
-
-    for (const [payload, moment] of [
-      [{ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x" } }, "delegation"],
-      [{ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/x/skills/a/SKILL.md" } }, "instruction-surface-change"],
-    ]) {
-      const tool = contextOf(runScript(path.join(scripts, "premise-tool.mjs"), payload, env));
-      const bound = PREMISE_INDEX.filter((e) => e.at && e.at.moment === moment);
-      assert.deepEqual(tool.split("\n"), [
-        TOOL_HEADER,
-        ...bound.map((e) => `${e.at.call} \`${path.join(copy, e.file)}\` governs this moment: "${e.lead}"`),
-      ]);
-    }
   } finally {
     fs.rmSync(host, { recursive: true, force: true });
   }

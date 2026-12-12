@@ -1,7 +1,7 @@
 {
   "name": "premise",
   "description": "Reach each collaboration premise at the moment it binds, without recalling which exist — the session start carries every premise document's lead clause and the moments it governs, and the document itself is read when its moment arrives",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Jongwon Choi",
     "url": "https://github.com/jongwony"
