@@ -3,34 +3,32 @@
  * subagent's start, and again at the tool calls the matcher can see are its
  * moments.
  *
- * The premise documents are a reference surface that ships beside the plugins
- * in this marketplace, under `premise/` — the collaboration premises the
- * protocols rest on. This file carries their index: each document, the
- * moments that call for it, and its lead clause. The index lives here
- * rather than in a file under `premise/` because the hooks are its one
- * delivery channel — a file there would be a
- * second one, picked up by directory convention and delivered twice — and
- * because an entry's path is only useful absolute, which is something a
- * hook resolves at every epoch and a file cannot carry.
+ * The premise documents are the collaboration premises the protocols rest
+ * on, and this plugin is the directory that holds them: each document sits
+ * at the plugin root, beside the hooks that deliver its index. This file
+ * carries that index: each document, the moments that call for it, and its
+ * lead clause. The index lives here rather than in a file beside the
+ * documents because the hooks are its one delivery channel — a file there
+ * would be a second one, picked up by directory convention and delivered
+ * twice — and because an entry's path is only useful absolute, which is
+ * something a hook resolves at every epoch and a file cannot carry.
  *
  * The lead clause is the document's own words. The document is the source
  * text and carries nothing for this index; the selection — which stretch of
  * it the line quotes — is the index's, kept on the entry as that stretch
  * verbatim, because which words to put beside a moment is a delivery choice
  * that sits with the moments it is chosen for. A line quotes the lead only
- * where the resolved document, its whitespace runs collapsed, contains it
- * (collapsed the same way): the root resolved at runtime can be a premise
- * checkout at a different version from this plugin, and a clause that
- * checkout no longer says is not quoted as its words. Where it is not found,
- * the line still goes out, without a quote.
+ * where the document, its whitespace runs collapsed, contains it (collapsed
+ * the same way): a plugin loaded from a working checkout can hold a document
+ * edited ahead of its entry, and a clause that document no longer says is
+ * not quoted as its words. Where it is not found, the line still goes out,
+ * without a quote.
  *
- * The premise root is the marketplace checkout the host keeps for this
- * plugin's own marketplace: `known_marketplaces.json` records where that
- * checkout lives, and `installed_plugins.json` says which marketplace this
- * plugin came from. Where neither record resolves — a plugin root that sits
- * inside a checkout rather than a versioned cache entry — `premise/` beside
- * the plugin root is the same directory. An entry whose document is not
- * there is left out; a root holding none of them is no root.
+ * The premise root is the plugin root, so wherever the host puts this
+ * plugin's directory — a versioned cache entry, a marketplace checkout, a
+ * folder synced on its own — the documents arrive with the hooks that index
+ * them. An entry whose document is not there is left out; a root holding
+ * none of them is no root.
  *
  * Two delivery channels. The session-start index (and the same index at a
  * subagent's start) carries every document's moments under `moments`:
@@ -38,7 +36,7 @@
  * the reader recognizes it against. A moment the host's tool matcher can
  * also see — a named file tool touching a path of a given shape, a named
  * agent tool being called — is delivered a second time at that call,
- * through the PreToolUse hook (route-tool.mjs): an `at` field on the entry
+ * through the PreToolUse hook (premise-tool.mjs): an `at` field on the entry
  * names the matcher-decided moment and the sentence saying what the call
  * is. The second delivery is a reinforcement, not a replacement: a hook's
  * context reaches the model on the request after the call, so the call has
@@ -85,9 +83,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { configDir, identify, pluginRoot, readJson } from "./route-protocols.mjs";
+import { pluginRoot } from "./hook-io.mjs";
 
-// Headed like the deficit table, and stated as fact: what each line holds,
+// Headed like Route's deficit table, and stated as fact: what each line holds,
 // and that the document holds the rest. Nothing here describes how the
 // lines arrived — the reader needs that neither to recognize a moment nor
 // to reach a document.
@@ -190,7 +188,7 @@ const CALL_TEXT = new Map([
 /**
  * Each observable moment, as a predicate over the call: the hook event, the
  * tool name, and the paths the call names (read off the input by
- * route-tool.mjs).
+ * premise-tool.mjs).
  */
 const MOMENTS = {
   "instruction-surface-change": ({ event, files }) =>
@@ -237,40 +235,18 @@ function readLead(file, e) {
   }
 }
 
-/**
- * The marketplace checkout this plugin was installed from, as the host
- * records it — or null where the records do not reach it.
- */
-function marketplaceRoot(dir, root) {
-  const installed = readJson(path.join(dir, "plugins", "installed_plugins.json"));
-  const records = installed && installed.plugins;
-  if (!records || typeof records !== "object") return null;
-  const self = identify(root, records);
-  if (!self) return null;
-  const known = readJson(path.join(dir, "plugins", "known_marketplaces.json"));
-  const entry = known && known[self.marketplace];
-  const at = entry && entry.installLocation;
-  return typeof at === "string" ? at : null;
-}
-
 /** The indexed documents present under `root`. */
 function present(root) {
   return PREMISE_INDEX.filter((e) => isFile(path.join(root, e.file)));
 }
 
 /**
- * The directory holding the premise documents: `premise/` under the recorded
- * marketplace checkout, else `premise/` beside the plugin root. Null when
- * neither holds any indexed document.
+ * The directory holding the premise documents: this plugin's own root. Null
+ * when it holds no indexed document.
  */
 function premiseRoot(env = {}) {
-  const dir = env.configDir || configDir();
   const root = env.pluginRoot || pluginRoot();
-  const candidates = [];
-  const marketplace = marketplaceRoot(dir, root);
-  if (marketplace) candidates.push(path.join(marketplace, "premise"));
-  candidates.push(path.resolve(root, "..", "premise"));
-  return candidates.find((c) => present(c).length > 0) ?? null;
+  return present(root).length > 0 ? root : null;
 }
 
 /** The quoted lead, with the space after it, or nothing where there is none. */

@@ -23,13 +23,13 @@ Watch `/inquire` check the sources for next week's churn meeting and return what
 
 ### Claude Code
 
-Install every protocol, together with the [`route`](#route) plugin:
+Install every protocol, together with the [`route`](#route) and [`premise`](#premise) plugins:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jongwony/epistemic-protocols/main/scripts/install.sh | bash
 ```
 
-`route` gives the agent the information it needs to choose a protocol for your conversation and find relevant collaboration principles when needed. It is experimental; its wording and hooks can change between releases. To disable it, run `claude plugin disable route@epistemic-protocols` after installing — every protocol stays installed. You can always type a command yourself, such as `/inquire` before handing off work or `/bound` when you are unsure which decisions are yours.
+`route` gives the agent the information it needs to choose a protocol for your conversation, and `premise` lets it find the relevant collaboration principle when its moment arrives. Both are experimental; their wording and hooks can change between releases. To disable either, run `claude plugin disable route@epistemic-protocols` or `claude plugin disable premise@epistemic-protocols` after installing — every protocol stays installed. You can always type a command yourself, such as `/inquire` before handing off work or `/bound` when you are unsure which decisions are yours.
 
 Not sure which protocol to start with? Clone this repository and start `/onboard` from inside it. It recommends a protocol from your recent sessions, and can go on to teach the protocols through a scenario, a trial and a quiz.
 
@@ -124,7 +124,19 @@ For utility plugin installation in Claude Code, see [Quick Start](#claude-code).
 
 > **Experimental.** The hook set and the injected wording can change between releases — see [route/README.md](./route/README.md) before depending on either.
 
-Context-driven protocol routing. A session-start hook places the two protocols to reach for first — `/inquire` before gathering context, `/elicit` where the intent is unclear (the plugin's `purpose.md`) — the installed-protocol table with each protocol's declared description, and the [premise](./premise) index at the head of context, once per context epoch; the agent in the main conversation judges in the turn itself, at the prompt and mid-turn; a delegated agent, a fork included, invokes no protocol. With it, you meet the deficit your conversation shows as the core protocol that resolves it, without recalling which protocols exist: the agent brings in `/inquire` or `/elicit` where the purpose names them and reads any other gap against the protocols' declared descriptions, and the invoked protocol's own gates hold your judgment. Route has no command of its own: where you already know the protocol you want, type that protocol's command.
+Context-driven protocol routing. A session-start hook places the two protocols to reach for first — `/inquire` before gathering context, `/elicit` where the intent is unclear (the plugin's `purpose.md`) — and the installed-protocol table with each protocol's declared description at the head of context, once per context epoch; the agent in the main conversation judges in the turn itself, at the prompt and mid-turn; a delegated agent, a fork included, invokes no protocol. With it, you meet the deficit your conversation shows as the core protocol that resolves it, without recalling which protocols exist: the agent brings in `/inquire` or `/elicit` where the purpose names them and reads any other gap against the protocols' declared descriptions, and the invoked protocol's own gates hold your judgment. Route has no command of its own: where you already know the protocol you want, type that protocol's command.
+
+</details>
+
+<a name="premise"></a>
+<details>
+<summary>Premise</summary>
+
+**[Premise](./premise)**
+
+> **Experimental.** The hook set and the injected wording can change between releases — see [premise/README.md](./premise/README.md) before depending on either.
+
+The collaboration premises the protocols rest on, with the hooks that deliver their index. A session-start hook places one line per premise document — its absolute path, its lead clause in the document's own words, and the moments it governs — at the head of context, once per context epoch; a fresh subagent gets the same index at its start, and a tool call the matcher can see is a premise's moment — an edit to an instruction surface, work handed to another agent — gets that premise's line again. The document itself is read when its moment arrives. The documents ship inside the plugin, so the index resolves wherever the host places the plugin's directory.
 
 </details>
 

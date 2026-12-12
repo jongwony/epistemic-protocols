@@ -1,11 +1,12 @@
 /**
  * The delivery arms of a premise cell, each built as its own copy of the
- * route plugin and checked against the shipped one before anything runs.
+ * premise and route plugins and checked against the shipped one before
+ * anything runs.
  *
  * An arm varies the premise delivery and nothing else. Every arm loads the
- * same route copy layout, the same protocol plugins and the same tool
- * matcher; what differs is what the copy's
- * `route-premise.mjs` renders:
+ * same plugin copy layout, the same protocol plugins and the same tool
+ * matcher; what differs is what the premise copy's
+ * `premise-index.mjs` renders:
  *
  *   none     — no premise index at session start, and no premise line at a
  *              tool call: the premise root resolves to nothing.
@@ -31,11 +32,11 @@
  * conversation, and the host fires SessionStart again on resume and attaches
  * what it returns just before the new prompt — the opposite end of the
  * context. So every copy drops its SessionStart registration, and the head is
- * rendered here, once per arm, by running that arm's own session hook script
- * against a render-only install record — once per entry hooks.json registers
- * (`routing`, `premise`), so the head is seeded as the two contexts the host
- * would attach, each under its own size cap. SubagentStart and PreToolUse stay
- * registered as shipped.
+ * rendered here, once per arm, by running each copy's own session hook script
+ * against a render-only install record — Route's routing entry, then the
+ * premise index entry (SESSION_ENTRIES) — so the head is seeded as the two
+ * contexts the host would attach, each under its own size cap. SubagentStart
+ * and PreToolUse stay registered as shipped.
  *
  * A variant that renders the same text as the one it is meant to differ from
  * would run one treatment under two names, so `checkVariants` refuses the run
@@ -48,9 +49,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { PREMISE_HEADER, PREMISE_INDEX, TOOL_HEADER, leadIn } from "../../scripts/route-premise.mjs";
-import { TABLE_HEADER, readPurpose } from "../../scripts/route-protocols.mjs";
-import { PARTS } from "../../scripts/route-session.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX, TOOL_HEADER, leadIn } from "../../scripts/premise-index.mjs";
+import { TABLE_HEADER, readPurpose } from "../../../route/scripts/route-protocols.mjs";
+
+// The SessionStart entries a session opens with, in the order a cell seeds
+// them: each plugin directory and the script its hooks.json registers.
+const SESSION_ENTRIES = [
+  { dir: "routeDir", script: "route-session.mjs" },
+  { dir: "premiseDir", script: "premise-session.mjs" },
+];
 
 const ARMS = {
   none: { patch: "no-premise", clause: false },
@@ -76,7 +83,7 @@ function patchSource(text, patch) {
   for (const { anchor, insert } of PATCHES[patch] ?? []) {
     const at = out.indexOf(anchor);
     if (at < 0 || out.indexOf(anchor, at + 1) >= 0) {
-      throw new Error(`route-premise.mjs: anchor ${JSON.stringify(anchor)} not found exactly once; the ${patch} arm cannot be built`);
+      throw new Error(`premise-index.mjs: anchor ${JSON.stringify(anchor)} not found exactly once; the ${patch} arm cannot be built`);
     }
     out = out.slice(0, at + anchor.length) + insert + out.slice(at + anchor.length);
   }
@@ -87,13 +94,13 @@ function patchSource(text, patch) {
 /** hooks.json with its SessionStart registration removed; throws when it has none. */
 function withoutSessionStart(hooksText) {
   const hooks = JSON.parse(hooksText);
-  if (!hooks.hooks?.SessionStart) throw new Error("route hooks.json registers no SessionStart hook to remove");
+  if (!hooks.hooks?.SessionStart) throw new Error("hooks.json registers no SessionStart hook to remove");
   delete hooks.hooks.SessionStart;
   return JSON.stringify(hooks, null, 2) + "\n";
 }
 
 /**
- * The environment a route script runs under in this harness: the inherited
+ * The environment a plugin script runs under in this harness: the inherited
  * CLAUDE_PLUGIN_ROOT dropped, so a script resolves the copy it belongs to, and
  * any further variables the caller names cleared.
  */
@@ -121,22 +128,27 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     fs.rmSync(root, { recursive: true, force: true });
     const routeDir = path.join(root, "route");
     const premiseDir = path.join(root, "premise");
-    fs.cpSync(path.join(repo, "route"), routeDir, {
-      recursive: true,
-      filter: (src) => path.relative(path.join(repo, "route"), src).split(path.sep)[0] !== "evals",
-    });
-    fs.cpSync(path.join(repo, "premise"), premiseDir, { recursive: true });
-    const premiseScript = path.join(routeDir, "scripts", "route-premise.mjs");
+    for (const [name, dir] of [["route", routeDir], ["premise", premiseDir]]) {
+      fs.cpSync(path.join(repo, name), dir, {
+        recursive: true,
+        filter: (src) => path.relative(path.join(repo, name), src).split(path.sep)[0] !== "evals",
+      });
+      const hooksFile = path.join(dir, "hooks", "hooks.json");
+      fs.writeFileSync(hooksFile, withoutSessionStart(fs.readFileSync(hooksFile, "utf8")));
+    }
+    const premiseScript = path.join(premiseDir, "scripts", "premise-index.mjs");
     fs.writeFileSync(premiseScript, patchSource(fs.readFileSync(premiseScript, "utf8"), patch));
-    const hooksFile = path.join(routeDir, "hooks", "hooks.json");
-    fs.writeFileSync(hooksFile, withoutSessionStart(fs.readFileSync(hooksFile, "utf8")));
 
-    // The install record the session hook derives its table from: this copy
-    // as the route plugin, beside the protocol plugins the cells load.
+    // The install record Route's session hook derives its table from: these
+    // copies as the route and premise plugins, beside the protocol plugins
+    // the cells load.
     const renderConfig = path.join(root, "render-config");
     fs.mkdirSync(path.join(renderConfig, "plugins"), { recursive: true });
-    const records = { [`route@${marketplace}`]: [{ scope: "user", installPath: routeDir, version: "eval" }] };
-    const enabledPlugins = { [`route@${marketplace}`]: true };
+    const records = {
+      [`route@${marketplace}`]: [{ scope: "user", installPath: routeDir, version: "eval" }],
+      [`premise@${marketplace}`]: [{ scope: "user", installPath: premiseDir, version: "eval" }],
+    };
+    const enabledPlugins = { [`route@${marketplace}`]: true, [`premise@${marketplace}`]: true };
     for (const dir of protocolDirs) {
       const key = `${path.basename(dir)}@${marketplace}`;
       records[key] = [{ scope: "user", installPath: dir, version: "eval" }];
@@ -149,12 +161,13 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
   return plugins;
 }
 
-/** Runs one of the copy's hook scripts on `payload`; returns its additionalContext or "". */
-function runHook(plugin, script, payload, env, args = []) {
-  const r = spawnSync(process.execPath, [path.join(plugin.routeDir, "scripts", script), ...args], {
+/** Runs a hook script of the copy in `plugin[dir]` on `payload`; returns its additionalContext or "". */
+function runHook(plugin, dir, script, payload, env) {
+  const root = plugin[dir];
+  const r = spawnSync(process.execPath, [path.join(root, "scripts", script)], {
     input: JSON.stringify(payload),
     encoding: "utf8",
-    env: { ...env, CLAUDE_CONFIG_DIR: plugin.renderConfig, CLAUDE_PLUGIN_ROOT: plugin.routeDir },
+    env: { ...env, CLAUDE_CONFIG_DIR: plugin.renderConfig, CLAUDE_PLUGIN_ROOT: root },
   });
   if (r.status !== 0) throw new Error(`${script} exited ${r.status}: ${r.stderr}`);
   const out = (r.stdout || "").trim();
@@ -163,23 +176,23 @@ function runHook(plugin, script, payload, env, args = []) {
 }
 
 /**
- * What a plugin copy delivers: the session-start contexts — `sessionParts`,
- * one per SessionStart entry, and `session`, the same parts joined for the
- * checks that read the head as a whole — the tool-channel lines at a
- * delegation and at an instruction-surface edit, and the subagent-start
- * context.
+ * What a set of plugin copies delivers: the session-start contexts —
+ * `sessionParts`, one per entry in SESSION_ENTRIES, and `session`, the same
+ * parts joined for the checks that read the head as a whole — the
+ * tool-channel lines at a delegation and at an instruction-surface edit, and
+ * the subagent-start context.
  */
 function renderPlugin(plugin, env) {
   const start = { hook_event_name: "SessionStart", source: "startup" };
-  const sessionParts = PARTS.map((part) => runHook(plugin, "route-session.mjs", start, env, [part]));
+  const sessionParts = SESSION_ENTRIES.map(({ dir, script }) => runHook(plugin, dir, script, start, env));
   return {
     sessionParts,
     session: sessionParts.filter(Boolean).join("\n"),
     tool: {
-      delegation: runHook(plugin, "route-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x" } }, env),
-      instruction: runHook(plugin, "route-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/x/skills/a/SKILL.md" } }, env),
+      delegation: runHook(plugin, "premiseDir", "premise-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { prompt: "x" } }, env),
+      instruction: runHook(plugin, "premiseDir", "premise-tool.mjs", { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/x/skills/a/SKILL.md" } }, env),
     },
-    subagent: runHook(plugin, "route-subagent.mjs", { hook_event_name: "SubagentStart", agent_type: "general-purpose" }, env),
+    subagent: runHook(plugin, "premiseDir", "premise-subagent.mjs", { hook_event_name: "SubagentStart", agent_type: "general-purpose" }, env),
   };
 }
 
@@ -295,6 +308,7 @@ function clauseBlock(caseObj, premiseDir) {
 export {
   ARMS,
   PATCHES,
+  SESSION_ENTRIES,
   buildArmPlugins,
   checkVariants,
   clauseBlock,

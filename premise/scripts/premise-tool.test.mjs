@@ -1,4 +1,4 @@
-// Tests for route-tool.mjs — the PreToolUse delivery of premise entries at
+// Tests for premise-tool.mjs — the PreToolUse delivery of premise entries at
 // the tool calls the matcher decides are their moments.
 // Run with: node --test
 
@@ -9,22 +9,20 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { AGENT_TOOLS, PREMISE_INDEX, TOOL_HEADER } from "./route-premise.mjs";
-import { changedPaths, describeCall, render } from "./route-tool.mjs";
+import { AGENT_TOOLS, PREMISE_INDEX, TOOL_HEADER } from "./premise-index.mjs";
+import { changedPaths, describeCall, render } from "./premise-tool.mjs";
 
-const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "route-tool.mjs");
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "premise-tool.mjs");
 const byMoment = (m) => PREMISE_INDEX.filter((e) => e.at && e.at.moment === m);
 
-// A host layout with premise/ beside the plugin root, holding every indexed
-// document, so resolution takes the sibling path with no install record.
+// A host layout: the plugin directory holding every indexed document at
+// its root, as the host places it, with no install record anywhere.
 function makeHost() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "route-tool-"));
-  const pluginRoot = path.join(root, "route");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "premise-tool-"));
   const premise = path.join(root, "premise");
-  fs.mkdirSync(pluginRoot, { recursive: true });
   fs.mkdirSync(premise, { recursive: true });
   for (const e of PREMISE_INDEX) fs.writeFileSync(path.join(premise, e.file), `# ${e.file}\n`);
-  return { root, premise, env: { configDir: path.join(root, "nonexistent"), pluginRoot } };
+  return { root, premise, env: { pluginRoot: premise } };
 }
 
 function cleanup(host) {
@@ -188,8 +186,8 @@ test("a call that is no document's moment renders nothing", () => {
 });
 
 test("an unresolved premise root renders nothing rather than failing", () => {
-  assert.equal(render(payload("Edit", { file_path: "/p/CLAUDE.md" }), { configDir: "/nonexistent", pluginRoot: "/nonexistent" }), "");
-  assert.equal(render("not json", { configDir: "/nonexistent", pluginRoot: "/nonexistent" }), "");
+  assert.equal(render(payload("Edit", { file_path: "/p/CLAUDE.md" }), { pluginRoot: "/nonexistent" }), "");
+  assert.equal(render("not json", { pluginRoot: "/nonexistent" }), "");
 });
 
 // ---------------------------------------------------------------------------
@@ -214,7 +212,7 @@ test("the script delivers the entry when premise/ sits beside the plugin root", 
     const r = spawnSync(process.execPath, [SCRIPT], {
       input: payload("Write", { file_path: "/p/AGENTS.md" }),
       encoding: "utf8",
-      env: { ...process.env, CLAUDE_PLUGIN_ROOT: host.env.pluginRoot, CLAUDE_CONFIG_DIR: host.env.configDir },
+      env: { ...process.env, CLAUDE_PLUGIN_ROOT: host.env.pluginRoot },
     });
     assert.equal(r.status, 0);
     assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /instruction-authoring\.md/);

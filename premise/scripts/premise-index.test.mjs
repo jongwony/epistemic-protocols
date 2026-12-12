@@ -1,6 +1,6 @@
-// Tests for route-premise.mjs — resolving the premise layer from the host's
-// install records, rendering its index for injection, and holding the index
-// against the shipped tree.
+// Tests for premise-index.mjs — resolving the premise root at the plugin
+// root, rendering its index for injection, and holding the index against the
+// shipped tree.
 // Run with: node --test
 
 import { test } from "node:test";
@@ -20,39 +20,23 @@ import {
   premiseRoot,
   renderPremise,
   renderToolPremise,
-} from "./route-premise.mjs";
+} from "./premise-index.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO = path.resolve(HERE, "..", "..");
+const PLUGIN = path.resolve(HERE, "..");
 
-// A host layout: the plugin installed as a versioned cache entry, the
-// marketplace checkout recorded elsewhere, premise/ under the checkout
-// holding the indexed documents (or the subset a test asks for).
+// A host layout: the plugin directory, wherever the host puts it, holding
+// the indexed documents at its root (or the subset a test asks for).
 function writePremise(dir, files) {
   fs.mkdirSync(dir, { recursive: true });
   for (const f of files) fs.writeFileSync(path.join(dir, f), `# ${f}\n`);
 }
 
-function makeHost({ record = true, checkoutFiles = PREMISE_INDEX.map((e) => e.file), siblingFiles = [] } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "route-premise-"));
-  const configDir = path.join(root, "config");
-  const checkout = path.join(root, "checkout");
-  const pluginRoot = path.join(root, "cache", "mp", "route", "1.0.0");
-  fs.mkdirSync(path.join(configDir, "plugins"), { recursive: true });
-  fs.mkdirSync(pluginRoot, { recursive: true });
-  if (record) {
-    fs.writeFileSync(
-      path.join(configDir, "plugins", "installed_plugins.json"),
-      JSON.stringify({ version: 2, plugins: { "route@mp": [{ scope: "user", installPath: pluginRoot }] } }),
-    );
-    fs.writeFileSync(
-      path.join(configDir, "plugins", "known_marketplaces.json"),
-      JSON.stringify({ mp: { source: { source: "git" }, installLocation: checkout } }),
-    );
-  }
-  if (checkoutFiles.length) writePremise(path.join(checkout, "premise"), checkoutFiles);
-  if (siblingFiles.length) writePremise(path.join(pluginRoot, "..", "premise"), siblingFiles);
-  return { root, checkout, pluginRoot, env: { configDir, pluginRoot } };
+function makeHost({ files = PREMISE_INDEX.map((e) => e.file) } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "premise-index-"));
+  const pluginRoot = path.join(root, "cache", "mp", "premise", "1.0.0");
+  writePremise(pluginRoot, files);
+  return { root, pluginRoot, env: { pluginRoot } };
 }
 
 function cleanup(host) {
@@ -66,50 +50,37 @@ const TOOL = PREMISE_INDEX.filter((e) => e.at);
 // Resolution
 // ---------------------------------------------------------------------------
 
-test("resolves premise/ under the marketplace checkout the host records", () => {
+test("the premise root is the plugin root, with no install record consulted", () => {
   const host = makeHost();
   try {
-    assert.equal(premiseRoot(host.env), path.join(host.checkout, "premise"));
+    assert.equal(premiseRoot(host.env), host.pluginRoot);
   } finally {
     cleanup(host);
   }
 });
 
-test("falls back to premise/ beside the plugin root when no record reaches a checkout", () => {
-  const host = makeHost({ record: false, checkoutFiles: [], siblingFiles: [FIRST] });
+test("a plugin root holding any indexed document is the root", () => {
+  const host = makeHost({ files: [FIRST] });
   try {
-    assert.equal(premiseRoot(host.env), path.resolve(host.pluginRoot, "..", "premise"));
+    assert.equal(premiseRoot(host.env), host.pluginRoot);
   } finally {
     cleanup(host);
   }
 });
 
-test("the recorded checkout wins over a sibling when both hold documents", () => {
-  const host = makeHost({ siblingFiles: [FIRST] });
-  try {
-    assert.equal(premiseRoot(host.env), path.join(host.checkout, "premise"));
-  } finally {
-    cleanup(host);
-  }
-});
-
-test("a checkout holding no indexed document is passed over rather than assumed", () => {
-  const host = makeHost({ checkoutFiles: ["unrelated.md"], siblingFiles: [FIRST] });
-  try {
-    assert.equal(premiseRoot(host.env), path.resolve(host.pluginRoot, "..", "premise"));
-  } finally {
-    cleanup(host);
-  }
-});
-
-test("no document anywhere resolves to null, never an error", () => {
-  const host = makeHost({ checkoutFiles: [] });
+test("a plugin root holding no indexed document resolves to null, never an error", () => {
+  const host = makeHost({ files: ["unrelated.md"] });
   try {
     assert.equal(premiseRoot(host.env), null);
-    assert.equal(premiseRoot({ configDir: "/nonexistent", pluginRoot: "/nonexistent" }), null);
+    assert.equal(premiseRoot({ pluginRoot: "/nonexistent" }), null);
   } finally {
     cleanup(host);
   }
+});
+
+test("without an env the root is this plugin's own directory", () => {
+  // The repository's premise/ is this plugin; resolving with no env reads it.
+  if (!process.env.CLAUDE_PLUGIN_ROOT) assert.equal(premiseRoot(), PLUGIN);
 });
 
 // ---------------------------------------------------------------------------
@@ -138,7 +109,7 @@ test("renders the header and one line per document with its absolute path", () =
 });
 
 test("an entry whose document is absent is left out; the rest go out", () => {
-  const host = makeHost({ checkoutFiles: [FIRST] });
+  const host = makeHost({ files: [FIRST] });
   try {
     const out = renderPremise(premiseRoot(host.env));
     assert.equal(out.split("\n").length, 2);
@@ -258,10 +229,13 @@ test("the index and the premise directory name the same documents", () => {
   // The index is kept by hand; this is the channel that re-runs it. An entry
   // for a document that is not there would send the agent to read nothing,
   // and a document with no entry would never be reached at its moment.
-  const root = path.join(REPO, "premise");
+  const root = PLUGIN;
   const indexed = PREMISE_INDEX.map((e) => e.file).sort();
-  const shipped = fs.readdirSync(root)
-    .filter((f) => f.endsWith(".md") && f !== "README.md")
+  // The plugin's own files beside the documents — its README, its
+  // instruction file — are not premise documents.
+  const shipped = fs.readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith(".md") && !["README.md", "README_ko.md", "AGENTS.md", "CLAUDE.md"].includes(d.name))
+    .map((d) => d.name)
     .sort();
   assert.deepEqual(indexed, shipped);
   for (const e of PREMISE_INDEX) {
@@ -284,7 +258,7 @@ test("every entry's lead is whole sentences its document says verbatim", () => {
   // re-runs that relation against the tree: the lead, whitespace runs
   // collapsed, is a stretch of the document collapsed the same way, and it
   // starts where a sentence starts and ends where one ends.
-  const root = path.join(REPO, "premise");
+  const root = PLUGIN;
   for (const e of PREMISE_INDEX) {
     assert.ok(typeof e.lead === "string" && e.lead.trim(), `${e.file}: an entry carries its lead`);
     assert.equal(e.lead, e.lead.replace(/\s+/g, " ").trim(), `${e.file}: the lead is kept on one line`);
@@ -306,8 +280,8 @@ test("the shipped index stays inside one injection", () => {
   // goes out as its own SessionStart entry, and 8,500 keeps it clear of the
   // cap with room to grow. The root here is longer than an install path
   // usually is.
-  const premise = path.join(REPO, "premise");
-  const host = fs.mkdtempSync(path.join(os.tmpdir(), "route-premise-budget-"));
+  const premise = PLUGIN;
+  const host = fs.mkdtempSync(path.join(os.tmpdir(), "premise-budget-"));
   const root = path.join(host, "x".repeat(Math.max(1, 100 - host.length)), "premise");
   try {
     fs.mkdirSync(root, { recursive: true });

@@ -2,14 +2,12 @@
 /**
  * SubagentStart hook — give a subagent the premise index at its start.
  *
- * The session-start index (route-session.mjs) reaches the main
+ * The session-start index (premise-session.mjs) reaches the main
  * conversation; a subagent that starts fresh holds none of it, since a
  * SessionStart hook does not run for it and its context is its own brief.
  * Both hosts add a SubagentStart hook's additionalContext to the
  * subagent's own context before its first prompt, so the same index goes
- * out here, rendered the same way (route-premise.mjs). The routing part
- * does not: purpose.md makes every protocol the main conversation's, so a
- * delegated agent invokes none of them.
+ * out here, rendered the same way (premise-index.mjs).
  *
  * A fork inherits the parent conversation, index included, so a subagent
  * whose type is `fork` gets nothing here. Any other type is taken as
@@ -23,8 +21,8 @@
  */
 
 import fs from "node:fs";
-import { premiseRoot, renderPremise } from "./route-premise.mjs";
-import { isMain, parsePayload } from "./route-protocols.mjs";
+import { premiseRoot, renderPremise } from "./premise-index.mjs";
+import { isMain, parsePayload } from "./hook-io.mjs";
 
 // The subagent types that inherit the parent conversation.
 const INHERITING = new Set(["fork"]);

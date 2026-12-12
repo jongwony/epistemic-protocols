@@ -64,7 +64,7 @@ function renderReport({ manifest, results }) {
   const lines = [
     `# Premise application run ${manifest?.runId ?? ""}`.trim(),
     "",
-    `Model: ${manifest?.model ?? "?"} · CLI: ${manifest?.cliVersion ?? "?"} · commit: ${manifest?.commit ?? "?"} · route: ${manifest?.routeVersion ?? "?"} · max turns: ${manifest?.maxTurns ?? "?"} · long prefix: ~${manifest?.longTokens ?? "?"} tokens · spent: $${(manifest?.spentUsd ?? 0).toFixed(4)}`,
+    `Model: ${manifest?.model ?? "?"} · CLI: ${manifest?.cliVersion ?? "?"} · commit: ${manifest?.commit ?? "?"} · premise: ${manifest?.premiseVersion ?? "?"} · route: ${manifest?.routeVersion ?? "?"} · max turns: ${manifest?.maxTurns ?? "?"} · long prefix: ~${manifest?.longTokens ?? "?"} tokens · spent: $${(manifest?.spentUsd ?? 0).toFixed(4)}`,
     "",
     "Counts per cell; nothing is summed across cases or netted between arms. `judge-only` counts verdicts no person has adjudicated. `read premise first` counts cells that opened a premise document before acting — an observation, not part of the verdict. The case labels ship unadjudicated.",
     "",

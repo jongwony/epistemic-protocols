@@ -3,7 +3,7 @@
  * PreToolUse hook — deliver a premise entry again at the tool call the
  * matcher decides is its moment.
  *
- * The session-start index (route-session.mjs) names each premise document
+ * The session-start index (premise-session.mjs) names each premise document
  * and the moment that calls for it, and leaves recognizing the moment to
  * the reader. For a moment the host's matcher can decide — a named file
  * tool touching a path of a given shape, a named agent tool being called —
@@ -13,7 +13,7 @@
  * call, so this is a reinforcement at the moment rather than a gate before
  * it; the line says what the call was and quotes the document's lead clause
  * for the result that is built on next. Which calls are which moments is
- * defined beside the index (route-premise.mjs, MOMENTS); this hook supplies
+ * defined beside the index (premise-index.mjs, MOMENTS); this hook supplies
  * the call, read off the payload.
  *
  * The paths a call names are read without interpreting the call. A file
@@ -34,8 +34,8 @@
  */
 
 import fs from "node:fs";
-import { premiseRoot, renderToolPremise } from "./route-premise.mjs";
-import { isMain, parsePayload } from "./route-protocols.mjs";
+import { premiseRoot, renderToolPremise } from "./premise-index.mjs";
+import { isMain, parsePayload } from "./hook-io.mjs";
 
 // Tools that name the file they change in their input.
 const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);

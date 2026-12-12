@@ -3,10 +3,10 @@
  * Premise application harness — runs the cases in `cases/premise.json` as
  * agent cells and grades each cell's first dependent action.
  *
- *   node route/evals/premise-harness.mjs run        --dry-run | --model M --max-cost-usd X
- *   node route/evals/premise-harness.mjs seed-check --dry-run | --model M --max-cost-usd X
- *   node route/evals/premise-harness.mjs judge      --dry-run | --model M --max-cost-usd X [--run DIR]
- *   node route/evals/premise-harness.mjs report     [--run DIR]
+ *   node premise/evals/premise-harness.mjs run        --dry-run | --model M --max-cost-usd X
+ *   node premise/evals/premise-harness.mjs seed-check --dry-run | --model M --max-cost-usd X
+ *   node premise/evals/premise-harness.mjs judge      --dry-run | --model M --max-cost-usd X [--run DIR]
+ *   node premise/evals/premise-harness.mjs report     [--run DIR]
  *
  * Selection: --cases a,b  --arms none,paths,shipped,clause  --lengths short,long
  *            --reps N  --long-tokens N  --max-turns N  --protocols all|none
@@ -16,8 +16,8 @@
  * case's scaffold repository, writes a stored session whose head carries the
  * arm's session-start context and whose turns are the case's conversation
  * (behind a synthetic prefix at `long`), and resumes that session with the
- * case's prompt under `claude -p`, with the arm's copy of the route plugin
- * and every core protocol plugin loaded, in an empty CLAUDE_CONFIG_DIR. The
+ * case's prompt under `claude -p`, with the arm's copies of the premise and
+ * route plugins and every core protocol plugin loaded, in an empty CLAUDE_CONFIG_DIR. The
  * first dependent action is read off the stream-json trace offline
  * (harness/first-action.mjs).
  *
@@ -25,7 +25,7 @@
  * `plugin eval` compares with and without a plugin and nothing else, has no
  * code grader to read a first action with, and its history replay is
  * undocumented; /realize measures a protocol's own contract and does not
- * load route. This harness borrows /realize's isolation pattern — an empty
+ * load the premise plugin. This harness borrows /realize's isolation pattern — an empty
  * config dir, plugins by --plugin-dir, per-run plugin copies built and
  * checked before use — and adds the seeded session (harness/seed-transcript.mjs).
  *
@@ -39,7 +39,7 @@
  *
  * Every cell's environment drops an inherited CLAUDE_PLUGIN_ROOT, so each
  * arm's scripts resolve their own copy. Results and work trees are not committed: results land in
- * `route/evals/premise-results/`, work trees under the system temp dir.
+ * `premise/evals/premise-results/`, work trees under the system temp dir.
  *
  * Zero external dependencies: Node.js standard library only.
  */
@@ -53,8 +53,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { ARMS, buildArmPlugins, checkVariants, clauseBlock, renderPlugin, scrubbedEnv } from "./harness/arms.mjs";
-import { PARTS } from "../scripts/route-session.mjs";
+import { ARMS, SESSION_ENTRIES, buildArmPlugins, checkVariants, clauseBlock, renderPlugin, scrubbedEnv } from "./harness/arms.mjs";
 import { dirtyAfter, firstAction, parseStream } from "./harness/first-action.mjs";
 import { judgePrompt, parseVerdict } from "./harness/judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./harness/prefix.mjs";
@@ -293,16 +292,16 @@ function layOutCell(workRoot, runId, key, scaffold) {
   return { cellDir, cwd: fs.realpathSync(repoDir), configDir, settings, treeLog };
 }
 
-/** The command a SessionStart entry runs, as hooks.json registers it; with no part, every part joined. */
-function hookCommand(part) {
-  return `node "\${CLAUDE_PLUGIN_ROOT}/scripts/route-session.mjs"${part ? ` ${part}` : ""}`;
+/** The command a SessionStart entry runs, as its plugin's hooks.json registers it. */
+function hookCommand(script) {
+  return `node "\${CLAUDE_PLUGIN_ROOT}/scripts/${script}"`;
 }
 
-const HOOK_COMMAND = hookCommand();
+const HOOK_COMMAND = hookCommand(SESSION_ENTRIES[0].script);
 
 /** The seeded head: each non-empty session-start part with the command whose entry produced it. */
 function sessionHead(parts) {
-  return PARTS.map((part, i) => ({ content: parts[i], command: hookCommand(part) })).filter((h) => h.content);
+  return SESSION_ENTRIES.map(({ script }, i) => ({ content: parts[i], command: hookCommand(script) })).filter((h) => h.content);
 }
 
 /** The head's text, for estimating its size. */
@@ -327,6 +326,7 @@ function launch({ o, cell, cwd, configDir, settings, protocolDirs: dirs, remaini
     "--allowed-tools", ALLOWED_TOOLS.join(","),
     "--settings", settings,
     "--plugin-dir", cell.plugin.routeDir,
+    "--plugin-dir", cell.plugin.premiseDir,
     ...dirs.flatMap((d) => ["--plugin-dir", d]),
     "--add-dir", cell.plugin.premiseDir,
     "--resume", sessionId,
@@ -353,6 +353,7 @@ function baseManifest(o, runId, prepared, version) {
   return {
     runId, model: o.model, cliVersion: version, commit: gitOut(["rev-parse", "HEAD"]),
     routeVersion: JSON.parse(fs.readFileSync(path.join(REPO, "route", ".claude-plugin", "plugin.json"), "utf8")).version,
+    premiseVersion: JSON.parse(fs.readFileSync(path.join(REPO, "premise", ".claude-plugin", "plugin.json"), "utf8")).version,
     arms: o.arms, lengths: o.lengths, reps: o.reps, cases: o.cases, longTokens: o.longTokens, maxTurns: o.maxTurns,
     protocols: prepared.protocolDirs.map((d) => path.basename(d)), maxCostUsd: o.maxCostUsd, spentUsd: 0,
     armChecks: prepared.checks, allowedTools: ALLOWED_TOOLS, hostFacts: [...HOST_FACTS],
