@@ -1185,12 +1185,12 @@ describe('plugin directory registration', () => {
   // the removal direction (a registered name whose directory is gone) and is
   // blind to the addition direction. This guard reads the filesystem inventory
   // instead of the registry, so neither direction can hide behind the filter.
-  const KNOWN_UTILITY_DIRS = ['route'];
+  const KNOWN_UTILITY_DIRS = ['route', 'premise'];
 
   it('every plugin directory on disk is registered as a protocol or a utility', () => {
     // Every directory with a plugin manifest, read off the disk rather than
     // through discoverPlugins(), which yields skill records and so cannot see
-    // a plugin that ships hooks alone (route).
+    // a plugin that ships hooks alone (route, premise).
     const root = path.resolve(__dirname, '..');
     const dirs = fs.readdirSync(root, { withFileTypes: true })
       .filter(e => e.isDirectory() && !e.name.startsWith('.'))
