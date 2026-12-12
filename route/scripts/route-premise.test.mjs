@@ -321,3 +321,75 @@ test("the shipped index stays inside one injection", () => {
     fs.rmSync(host, { recursive: true, force: true });
   }
 });
+
+// ---------------------------------------------------------------------------
+// The copy that ships inside the plugin
+// ---------------------------------------------------------------------------
+
+const BUNDLED = path.join(REPO, "route", "premise");
+
+test("the copy inside the plugin is the indexed documents, byte-equal to premise/", () => {
+  // A host that carries the plugin directory alone reads this copy, so it has
+  // to say what premise/ says at the same commit.
+  const indexed = PREMISE_INDEX.map((e) => e.file).sort();
+  const bundled = fs.readdirSync(BUNDLED).sort();
+  const fix = "refresh it: for f in premise/*.md; do [ \"$(basename \"$f\")\" = README.md ] || cp \"$f\" route/premise/; done";
+  assert.deepEqual(bundled, indexed, `route/premise/ holds exactly the indexed documents — ${fix}`);
+  for (const f of indexed) {
+    const at = path.join(BUNDLED, f);
+    assert.ok(!fs.lstatSync(at).isSymbolicLink(), `route/premise/${f} is a file, not a link`);
+    assert.ok(
+      fs.readFileSync(at).equals(fs.readFileSync(path.join(REPO, "premise", f))),
+      `route/premise/${f} differs from premise/${f} — ${fix}`,
+    );
+  }
+});
+
+test("the copy inside the plugin is the last candidate: a checkout or a sibling wins", () => {
+  const host = makeHost({ siblingFiles: [FIRST] });
+  try {
+    writePremise(path.join(host.pluginRoot, "premise"), [FIRST]);
+    assert.equal(premiseRoot(host.env), path.join(host.checkout, "premise"));
+    fs.rmSync(path.join(host.checkout, "premise"), { recursive: true, force: true });
+    assert.equal(premiseRoot(host.env), path.resolve(host.pluginRoot, "..", "premise"));
+    fs.rmSync(path.resolve(host.pluginRoot, "..", "premise"), { recursive: true, force: true });
+    assert.equal(premiseRoot(host.env), path.join(host.pluginRoot, "premise"));
+  } finally {
+    cleanup(host);
+  }
+});
+
+test("the plugin directory alone, with no host record and nothing beside it, delivers the whole index", async () => {
+  // The layout a host gives when it carries only the plugin's own folder.
+  const { render: renderSession } = await import("./route-session.mjs");
+  const { render: renderSubagent } = await import("./route-subagent.mjs");
+  const { render: renderTool } = await import("./route-tool.mjs");
+  const host = fs.mkdtempSync(path.join(os.tmpdir(), "route-alone-"));
+  const pluginRoot = path.join(host, "synced", "route");
+  try {
+    fs.cpSync(path.join(REPO, "route"), pluginRoot, { recursive: true });
+    const env = { configDir: path.join(host, "nonexistent"), pluginRoot };
+    const root = path.join(pluginRoot, "premise");
+    assert.equal(premiseRoot(env), root);
+
+    const session = JSON.parse(renderSession("{}", env, "premise")).hookSpecificOutput.additionalContext;
+    const lines = session.split("\n");
+    assert.equal(lines[0], PREMISE_HEADER);
+    assert.equal(lines.length, 1 + PREMISE_INDEX.length);
+    PREMISE_INDEX.forEach((e, i) => {
+      assert.equal(lines[1 + i], `\`${path.join(root, e.file)}\` — "${e.lead}" Moments: ${e.moments}`);
+    });
+
+    const subagent = JSON.parse(renderSubagent(JSON.stringify({ hook_event_name: "SubagentStart", agent_type: "general-purpose" }), env));
+    assert.equal(subagent.hookSpecificOutput.additionalContext, session);
+
+    const tool = JSON.parse(renderTool(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: {} }), env));
+    const delegation = TOOL.filter((e) => e.at.moment === "delegation");
+    assert.deepEqual(
+      tool.hookSpecificOutput.additionalContext.split("\n").slice(1),
+      delegation.map((e) => `${e.at.call} \`${path.join(root, e.file)}\` governs this moment: "${e.lead}"`),
+    );
+  } finally {
+    fs.rmSync(host, { recursive: true, force: true });
+  }
+});

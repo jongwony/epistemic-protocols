@@ -22,10 +22,11 @@
  *
  * The premise index rides the same epoch. The premise documents are the
  * collaboration premises the protocols rest on, a reference surface that
- * ships beside them in this marketplace; their index names each document
- * and the moment that calls for it. It is resolved from the host's own
- * install records at every epoch (see route-premise.mjs) and injected with
- * every path absolute, so installing Route is the whole setup.
+ * ships beside them in this marketplace and as a copy inside this plugin;
+ * their index names each document and the moment that calls for it. It is
+ * resolved at every epoch — from the host's own install records, else from
+ * the copy (see route-premise.mjs) — and injected with every path absolute,
+ * so installing Route is the whole setup.
  *
  * The routing part and the index go out as two parts, each registered as
  * its own SessionStart entry (`routing`, `premise` as the first argument):

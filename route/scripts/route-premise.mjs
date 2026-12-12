@@ -4,8 +4,8 @@
  * moments.
  *
  * The premise documents are a reference surface that ships beside the plugins
- * in this marketplace, under `premise/` — the collaboration premises the
- * protocols rest on. This file carries their index: each document, the
+ * in this marketplace, under `premise/`, and inside this plugin as a copy —
+ * the collaboration premises the protocols rest on. This file carries their index: each document, the
  * moments that call for it, and its lead clause. The index lives here
  * rather than in a file under `premise/` because the hooks are its one
  * delivery channel — a file there would be a
@@ -24,13 +24,18 @@
  * checkout no longer says is not quoted as its words. Where it is not found,
  * the line still goes out, without a quote.
  *
- * The premise root is the marketplace checkout the host keeps for this
- * plugin's own marketplace: `known_marketplaces.json` records where that
- * checkout lives, and `installed_plugins.json` says which marketplace this
- * plugin came from. Where neither record resolves — a plugin root that sits
- * inside a checkout rather than a versioned cache entry — `premise/` beside
- * the plugin root is the same directory. An entry whose document is not
- * there is left out; a root holding none of them is no root.
+ * The premise root is the first of three candidates that holds an indexed
+ * document. First, `premise/` under the marketplace checkout the host keeps
+ * for this plugin's own marketplace: `known_marketplaces.json` records where
+ * that checkout lives, and `installed_plugins.json` says which marketplace
+ * this plugin came from. Next, `premise/` beside the plugin root, the same
+ * directory where the plugin root sits inside a checkout rather than a
+ * versioned cache entry. Last, `premise/` inside the plugin root: a copy of
+ * the documents that ships with the plugin itself, so a host that carries
+ * the plugin directory alone, with no marketplace checkout beside it, still
+ * resolves a root. The test beside this file holds that copy byte-equal to
+ * the repository's `premise/`. An entry whose document is not there is left
+ * out; a root holding none of them is no root.
  *
  * Two delivery channels. The session-start index (and the same index at a
  * subagent's start) carries every document's moments under `moments`:
@@ -260,8 +265,8 @@ function present(root) {
 
 /**
  * The directory holding the premise documents: `premise/` under the recorded
- * marketplace checkout, else `premise/` beside the plugin root. Null when
- * neither holds any indexed document.
+ * marketplace checkout, else `premise/` beside the plugin root, else the copy
+ * under the plugin root. Null when none holds any indexed document.
  */
 function premiseRoot(env = {}) {
   const dir = env.configDir || configDir();
@@ -270,6 +275,7 @@ function premiseRoot(env = {}) {
   const marketplace = marketplaceRoot(dir, root);
   if (marketplace) candidates.push(path.join(marketplace, "premise"));
   candidates.push(path.resolve(root, "..", "premise"));
+  candidates.push(path.join(root, "premise"));
   return candidates.find((c) => present(c).length > 0) ?? null;
 }
 
