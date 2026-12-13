@@ -70,9 +70,9 @@ const ARMS = {
 // rather than yielding an unpatched copy.
 const PATCHES = {
   "as-shipped": [],
-  "no-premise": [{ anchor: "function premiseRoot(env = {}) {", insert: "\n  return null; // premise eval arm: no premise index" }],
-  "no-lead": [{ anchor: "function readLead(file, e) {", insert: "\n  return \"\"; // premise eval arm: no lead clause" }],
-  "lead-only": [{ anchor: "function line(root, e) {", insert: "\n  return quoted(path.join(root, e.file), e).trim(); // premise eval arm: lead only" }],
+  "no-premise": [{ anchor: "function premiseRoot(env = {}) {", insert: "\n  return null;" }],
+  "no-lead": [{ anchor: "function readLead(file, e) {", insert: "\n  return \"\";" }],
+  "lead-only": [{ anchor: "function line(root, e) {", insert: "\n  return quoted(path.join(root, e.file), e).trim();" }],
 };
 
 /** `text` with each patch applied; throws where an anchor is not found exactly once. */
@@ -129,7 +129,10 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     for (const [name, dir] of [["route", routeDir], ["premise", premiseDir]]) {
       fs.cpSync(path.join(repo, name), dir, {
         recursive: true,
-        filter: (src) => path.relative(path.join(repo, name), src).split(path.sep)[0] !== "evals",
+        filter: (src) => {
+          const rel = path.relative(path.join(repo, name), src);
+          return rel.split(path.sep)[0] !== "evals" && !(name === "premise" && rel === "README.md");
+        },
       });
       const hooksFile = path.join(dir, "hooks", "hooks.json");
       fs.writeFileSync(hooksFile, withoutSessionStart(fs.readFileSync(hooksFile, "utf8")));
