@@ -1,10 +1,10 @@
 # Route
 
-From the first turn of a session, you meet the deficit your conversation shows as the core protocol that resolves it, without recalling which protocols exist or which one fits. Route is a delivery layer: hooks that place text in the agent's context, with no skill or command of its own.
+From the first turn of a session, you meet the deficit your conversation shows as the core protocol that resolves it, without recalling which protocols exist or which one fits. Route is a delivery layer: a hook that places text in the agent's context, with no skill or command of its own.
 
 > [한국어](./README_ko.md)
 
-> **Experimental.** The contract can change without a deprecation path: the injected purpose's wording, the table's shape and the hook set have all moved between releases and may move again. Pin a version if you are depending on any of them. Every hook here touches no network.
+> **Experimental.** The contract can change without a deprecation path: the injected purpose's wording, the table's shape and the hook set have all moved between releases and may move again. Pin a version if you are depending on any of them. The hook here touches no network.
 
 ## What is Route?
 
@@ -18,7 +18,7 @@ Each row carries the protocol's declared description beside its deficit → reso
 
 ## What this plugin does not do
 
-The hooks inject text, and that is all they do: no skill, no command, no judgment of Route's own. Nothing is stored between prompts, so Route keeps no stack of parked protocols and no resumption point. A gate that holds the user's judgment — a checkpoint a protocol presented and its own contract has not yet taken an answer at, closed, or entrusted to the session — stays that protocol's, answered only by the user's own turn; whether another protocol comes in beside it is judged in the turn, from what the session start placed.
+The hook injects text, and that is all it does: no skill, no command, no judgment of Route's own. Nothing is stored between prompts, so Route keeps no stack of parked protocols and no resumption point. A gate that holds the user's judgment — a checkpoint a protocol presented and its own contract has not yet taken an answer at, closed, or entrusted to the session — stays that protocol's, answered only by the user's own turn; whether another protocol comes in beside it is judged in the turn, from what the session start placed.
 
 ## A worked case: one name, two referents
 
