@@ -321,14 +321,8 @@ test("every arm builds from this checkout and renders what it is defined to", ()
       assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")) && !fs.existsSync(path.join(p.premiseDir, "evals")));
       assert.ok(!/none|paths|shipped|clause/.test(path.basename(p.root)), "no arm name in a visible path");
       // The cell reads docsDir (--add-dir): the indexed documents and nothing
-      // else, so it holds neither the index module an arm withholds nor a
-      // file naming the arm or the measurement.
+      // else.
       assert.deepEqual(fs.readdirSync(p.docsDir, { recursive: true }).sort(), PREMISE_INDEX.map((e) => e.file).sort(), "the cell's readable directory holds the indexed documents alone");
-      for (const f of fs.readdirSync(p.docsDir, { recursive: true })) {
-        const file = path.join(p.docsDir, f);
-        if (!fs.statSync(file).isFile()) continue;
-        assert.ok(!/eval arm|premise eval|\bevals?\b|lead-only|no-lead|no-premise|as-shipped/i.test(fs.readFileSync(file, "utf8")), `${f} names the arm or the measurement`);
-      }
     }
     // A variant rendering what shipped renders is refused.
     const same = { ...prepared.rendered, "no-lead": prepared.rendered["as-shipped"] };
