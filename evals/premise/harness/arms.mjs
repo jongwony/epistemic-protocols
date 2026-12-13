@@ -234,6 +234,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
   check(leads.length === PREMISE_INDEX.length, `shipped: every indexed document's lead is found in its premise copy (${leads.length} of ${PREMISE_INDEX.length})`);
   check(shipped.session.includes(PREMISE_HEADER), "shipped: session context carries the premise index");
   check(leads.every((l) => shipped.session.includes(l.lead)), "shipped: session context quotes every lead");
+  check(PREMISE_INDEX.every((e) => shipped.session.includes(path.join(plugins["as-shipped"].docsDir, e.file))), "shipped: every document's path in the session context is under the cell's documents directory");
   check(shipped.subagent.includes(PREMISE_HEADER), "shipped: a subagent gets the premise index");
   if (expectTable) check(shipped.sessionParts[0].includes(TABLE_HEADER), "shipped: session context carries the deficit table");
   const purpose = readPurpose(plugins["as-shipped"].routeDir);
@@ -254,7 +255,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(PREMISE_INDEX.every((e) => r.session.includes(e.moments)), "paths: every document's moments are listed");
       check(!hasLead(r.session), "paths: session context quotes no lead");
       check(r.sessionParts[0] === shipped.sessionParts[0], "paths: routing part identical to shipped");
-      check(r.subagent !== shipped.subagent && !hasLead(r.subagent), "paths: subagent index without leads");
+      check(r.subagent.includes(PREMISE_HEADER) && r.subagent !== shipped.subagent && !hasLead(r.subagent), "paths: subagent index without leads");
     } else if (arm === "lead-only") {
       const p = plugins["lead-only"];
       check(r.session !== shipped.session, "lead-only: session context differs from shipped");

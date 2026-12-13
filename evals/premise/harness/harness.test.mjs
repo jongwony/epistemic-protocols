@@ -333,6 +333,13 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     // A variant rendering what shipped renders is refused.
     const same = { ...prepared.rendered, "no-lead": prepared.rendered["as-shipped"] };
     assert.throws(() => checkVariants({ arms: ["paths"], rendered: same, plugins: prepared.plugins }), /refusing to run/);
+    // A shipped index whose paths left the cell's documents directory is refused.
+    const shipped = prepared.rendered["as-shipped"];
+    const moved = { ...prepared.rendered, "as-shipped": { ...shipped, session: shipped.session.split(prepared.plugins["as-shipped"].docsDir).join("/nonexistent") } };
+    assert.throws(() => checkVariants({ arms: ["shipped"], rendered: moved, plugins: prepared.plugins }), /documents directory/);
+    // A paths arm whose subagent gets no index at all is refused.
+    const silent = { ...prepared.rendered, "no-lead": { ...prepared.rendered["no-lead"], subagent: "" } };
+    assert.throws(() => checkVariants({ arms: ["paths"], rendered: silent, plugins: prepared.plugins }), /paths: subagent index without leads/);
     const cells = planCells({ cases: CASES, arms: Object.keys(ARMS), lengths: Object.keys(LENGTHS), reps: 2, longTokens: 2000 }, prepared);
     assert.equal(cells.length, CASES.length * Object.keys(ARMS).length * Object.keys(LENGTHS).length * 2);
     const clause = cells.find((c) => c.arm === "clause");
