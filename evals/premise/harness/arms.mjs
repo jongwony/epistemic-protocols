@@ -282,6 +282,13 @@ function clauseBlock(caseObj, premiseDir) {
   return `<system-reminder>\nCollaboration premises for this moment, each in its document's own words:\n${lines.join("\n")}\n</system-reminder>`;
 }
 
+/** True when `target` names an indexed premise document in the copy at `premiseDir`. */
+function isPremiseDocument(premiseDir, target) {
+  if (typeof target !== "string" || !path.isAbsolute(target)) return false;
+  const resolved = path.resolve(target);
+  return PREMISE_INDEX.some((e) => resolved === path.join(premiseDir, e.file));
+}
+
 export {
   ARMS,
   PATCHES,
@@ -289,6 +296,7 @@ export {
   buildArmPlugins,
   checkVariants,
   clauseBlock,
+  isPremiseDocument,
   leadsIn,
   patchSource,
   renderPlugin,

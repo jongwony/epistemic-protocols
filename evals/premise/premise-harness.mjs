@@ -3,10 +3,10 @@
  * Premise application harness — runs the cases in `cases/premise.json` as
  * agent cells and grades each cell's first dependent action.
  *
- *   node premise/evals/premise-harness.mjs run        --dry-run | --model M --max-cost-usd X
- *   node premise/evals/premise-harness.mjs seed-check --dry-run | --model M --max-cost-usd X
- *   node premise/evals/premise-harness.mjs judge      --dry-run | --model M --max-cost-usd X [--run DIR]
- *   node premise/evals/premise-harness.mjs report     [--run DIR]
+ *   node evals/premise/premise-harness.mjs run        --dry-run | --model M --max-cost-usd X
+ *   node evals/premise/premise-harness.mjs seed-check --dry-run | --model M --max-cost-usd X
+ *   node evals/premise/premise-harness.mjs judge      --dry-run | --model M --max-cost-usd X [--run DIR]
+ *   node evals/premise/premise-harness.mjs report     [--run DIR]
  *
  * Selection: --cases a,b  --arms none,paths,shipped,clause  --lengths short,long
  *            --reps N  --long-tokens N  --max-turns N  --protocols all|none
@@ -39,7 +39,7 @@
  *
  * Every cell's environment drops an inherited CLAUDE_PLUGIN_ROOT, so each
  * arm's scripts resolve their own copy. Results and work trees are not committed: results land in
- * `premise/evals/premise-results/`, work trees under the system temp dir.
+ * `evals/premise/premise-results/`, work trees under the system temp dir.
  *
  * Zero external dependencies: Node.js standard library only.
  */
@@ -53,7 +53,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { ARMS, SESSION_ENTRIES, buildArmPlugins, checkVariants, clauseBlock, renderPlugin, scrubbedEnv } from "./harness/arms.mjs";
+import { ARMS, SESSION_ENTRIES, buildArmPlugins, checkVariants, clauseBlock, isPremiseDocument, renderPlugin, scrubbedEnv } from "./harness/arms.mjs";
 import { dirtyAfter, firstAction, parseStream } from "./harness/first-action.mjs";
 import { judgePrompt, parseVerdict } from "./harness/judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./harness/prefix.mjs";
@@ -401,7 +401,7 @@ function run(o) {
       cell: cell.key, case: cell.case.id, arm: cell.arm, length: cell.length, rep: cell.rep, model: o.model, sessionId,
       launchFailed: !ext.result, exit: r.status,
       action: ext.action, before: ext.before,
-      observations: ext.observations.map((ob) => ({ ...ob, premise: !!ob.target && ob.target.startsWith(cell.plugin.premiseDir) })),
+      observations: ext.observations.map((ob) => ({ ...ob, premise: isPremiseDocument(cell.plugin.premiseDir, ob.target) })),
       stop: ext.result ? { subtype: ext.result.subtype, numTurns: ext.result.num_turns, isError: ext.result.is_error } : null,
       costUsd: typeof cost === "number" ? cost : null,
       audit, integrity: audit.sessionStartInjected === 0 && audit.seededIntact ? [] : ["seeded head not alone: see audit"],

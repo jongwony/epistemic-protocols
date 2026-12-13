@@ -13,7 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { ARMS, checkVariants, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
+import { ARMS, checkVariants, isPremiseDocument, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./prefix.mjs";
@@ -357,4 +357,14 @@ test("every cell resolves its own copy, and denies delegation at the call", () =
   for (const t of ["Agent", "Task", "SendMessage"]) assert.ok(matcher.test(t), t);
   for (const t of ["Edit", "Write", "Read", "AgentX"]) assert.ok(!matcher.test(t), t);
   assert.match(entry.hooks[0].command, /permissionDecision:"deny"/);
+});
+
+test("a premise read counts only an indexed document, not the plugin's other files", () => {
+  const dir = "/tmp/pe-1/p-123/premise";
+  assert.equal(isPremiseDocument(dir, path.join(dir, "verification-discipline.md")), true);
+  for (const other of ["hooks/hooks.json", "scripts/premise-index.mjs", ".claude-plugin/plugin.json", "README.md"]) {
+    assert.equal(isPremiseDocument(dir, path.join(dir, other)), false, other);
+  }
+  assert.equal(isPremiseDocument(dir, null), false);
+  assert.equal(isPremiseDocument(dir, `cat ${path.join(dir, "verification-discipline.md")}`), false);
 });
