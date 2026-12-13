@@ -29,7 +29,7 @@ AI와 협업하다 방향이 어긋나면 처음부터 다시 해야 합니다. 
 curl -fsSL https://raw.githubusercontent.com/jongwony/epistemic-protocols/main/scripts/install.sh | bash
 ```
 
-`route`는 에이전트가 대화 맥락에 맞는 프로토콜을 고를 수 있도록 정보를 제공하고, `premise`는 필요한 시점에 협업 원칙을 참고할 수 있게 합니다. 둘 다 아직 실험 단계라 릴리스마다 문구나 훅 구성이 바뀔 수 있으며, 끄고 싶다면 설치 후 `claude plugin disable route@epistemic-protocols` 또는 `claude plugin disable premise@epistemic-protocols`를 실행하면 됩니다. 꺼도 모든 프로토콜은 그대로 설치되어 있으므로, 작업을 넘기기 전에 `/inquire`를 치거나 어떤 결정을 직접 내려야 할지 막막할 때 `/bound`를 치는 식으로 언제든 명령어를 직접 입력해 쓸 수 있습니다.
+`route`는 에이전트가 대화 맥락에 맞는 프로토콜을 고를 수 있도록 정보를 제공하고, `premise`는 필요한 시점에 협업 원칙을 참고할 수 있게 합니다. `route`는 아직 실험 단계라 릴리스마다 문구나 훅 구성이 바뀔 수 있습니다. 둘 중 하나를 끄고 싶다면 설치 후 `claude plugin disable route@epistemic-protocols` 또는 `claude plugin disable premise@epistemic-protocols`를 실행하면 됩니다. 꺼도 모든 프로토콜은 그대로 설치되어 있으므로, 작업을 넘기기 전에 `/inquire`를 치거나 어떤 결정을 직접 내려야 할지 막막할 때 `/bound`를 치는 식으로 언제든 명령어를 직접 입력해 쓸 수 있습니다.
 
 어떤 프로토콜부터 써야 할지 모르겠다면 이 저장소를 클론한 뒤 그 안에서 `/onboard`를 실행하세요. 최근 세션을 보고 맞는 프로토콜을 추천해 주고, 원하면 시나리오·직접 해 보기·퀴즈로 프로토콜을 익히게 해 줍니다.
 
@@ -133,8 +133,6 @@ Claude Code용 유틸리티 플러그인 설치 방법은 [빠른 시작](#claud
 <summary>Premise</summary>
 
 **[Premise](./premise)**
-
-> **실험 단계.** 훅 구성과 주입되는 문구는 릴리스마다 바뀔 수 있습니다 — 기대기 전에 [premise/README.md](./premise/README.md)를 확인하세요.
 
 프로토콜이 기대고 있는 협업 원칙들과, 그 색인을 전달하는 훅입니다. 세션 시작 훅은 컨텍스트 에포크마다 한 번씩 원칙 문서마다 한 줄 — 절대 경로, 문서 자신의 말로 된 리드 조항, 그 문서가 다스리는 순간들 — 을 컨텍스트 앞부분에 넣어 둡니다. 새로 시작하는 하위 에이전트도 시작할 때 같은 색인을 받습니다. 문서 본문은 그 순간이 왔을 때 읽습니다. 문서가 플러그인 안에 함께 실려 있으므로, 호스트가 플러그인 폴더를 어디에 두든 색인이 해소됩니다.
 

@@ -4,8 +4,6 @@ These documents state premises for structured human-AI collaboration. Adopt each
 
 This directory is also a plugin: the documents sit at its root, beside the hooks that put their index in front of the agent. Wherever a host places the plugin's directory — a versioned cache entry, a marketplace checkout, a folder synced on its own — the documents arrive with the index that points at them.
 
-> **Experimental.** The hook set and the injected wording can change between releases. Pin a version if you are depending on either. Every hook here touches no network.
-
 ## Adopting
 
 - Install this plugin to deliver the premise index at session start and at a subagent's start (see [Install](#install)).

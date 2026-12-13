@@ -29,7 +29,7 @@ Install every protocol, together with the [`route`](#route) and [`premise`](#pre
 curl -fsSL https://raw.githubusercontent.com/jongwony/epistemic-protocols/main/scripts/install.sh | bash
 ```
 
-`route` gives the agent the information it needs to choose a protocol for your conversation, and `premise` lets it find the relevant collaboration principle when its moment arrives. Both are experimental; their wording and hooks can change between releases. To disable either, run `claude plugin disable route@epistemic-protocols` or `claude plugin disable premise@epistemic-protocols` after installing — every protocol stays installed. You can always type a command yourself, such as `/inquire` before handing off work or `/bound` when you are unsure which decisions are yours.
+`route` gives the agent the information it needs to choose a protocol for your conversation, and `premise` lets it find the relevant collaboration principle when its moment arrives. `route` is experimental; its wording and hooks can change between releases. To disable either, run `claude plugin disable route@epistemic-protocols` or `claude plugin disable premise@epistemic-protocols` after installing — every protocol stays installed. You can always type a command yourself, such as `/inquire` before handing off work or `/bound` when you are unsure which decisions are yours.
 
 Not sure which protocol to start with? Clone this repository and start `/onboard` from inside it. It recommends a protocol from your recent sessions, and can go on to teach the protocols through a scenario, a trial and a quiz.
 
@@ -133,8 +133,6 @@ Context-driven protocol routing. A session-start hook places the two protocols t
 <summary>Premise</summary>
 
 **[Premise](./premise)**
-
-> **Experimental.** The hook set and the injected wording can change between releases — see [premise/README.md](./premise/README.md) before depending on either.
 
 The collaboration premises the protocols rest on, with the hooks that deliver their index. A session-start hook places one line per premise document — its absolute path, its lead clause in the document's own words, and the moments it governs — at the head of context, once per context epoch; a fresh subagent gets the same index at its start. The document itself is read when its moment arrives. The documents ship inside the plugin, so the index resolves wherever the host places the plugin's directory.
 
