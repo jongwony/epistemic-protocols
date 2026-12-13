@@ -350,14 +350,17 @@ test("each table row is one line: command, deficit → resolution, then the decl
   }
 });
 
-test("hooks.json registers the routing part as route's one SessionStart entry", () => {
+test("hooks.json registers the routing part as route's one SessionStart entry, its command line the one Codex users already trusted", () => {
   // The premise index is the premise plugin's own entry; route registers
-  // nothing else, so nothing of the premise layer rides on it.
+  // nothing else, so nothing of the premise layer rides on it. The command
+  // line stays byte-equal to the routing entry route 0.28.x registered
+  // (`routing` argument included, which route-session.mjs ignores): Codex
+  // keys hook trust on the event and the command line.
   const hooks = JSON.parse(fs.readFileSync(path.join(path.dirname(SCRIPT), "..", "hooks", "hooks.json"), "utf8"));
   assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
   assert.deepEqual(
     hooks.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command)),
-    [[`node "\${CLAUDE_PLUGIN_ROOT}/scripts/route-session.mjs"`]],
+    [[`node "\${CLAUDE_PLUGIN_ROOT}/scripts/route-session.mjs" routing`]],
   );
 });
 
