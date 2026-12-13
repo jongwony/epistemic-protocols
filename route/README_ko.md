@@ -78,7 +78,7 @@ codex plugin add route@epistemic-protocols
 /hooks
 ```
 
-Codex는 `hooks/hooks.json`에 적힌 훅 항목의 해시 — 이벤트와 명령줄이며, 그 명령이 실행하는 스크립트는 아닙니다 — 에 대해 신뢰를 기록하므로, 그 항목이 바뀔 때마다 이 단계가 반복됩니다.
+Codex는 승인을 `hooks/hooks.json`에 적힌 훅 항목과 플러그인 파일 전체에 묶어 기록합니다. 둘 중 하나라도 바뀌면 다시 승인을 묻고, 플러그인을 업데이트할 때마다 그렇습니다.
 
 ## 사용법
 
