@@ -1208,6 +1208,24 @@ describe('plugin directory registration', () => {
       'unregistered — register it here first.'
     );
   });
+
+  it('every plugin directory with both manifests carries one version in both', () => {
+    // codex-manifest-sync reads skill records, so a plugin that ships hooks
+    // alone (route, premise) reaches no version comparison there; this reads
+    // the disk instead.
+    const root = path.resolve(__dirname, '..');
+    const pairs = fs.readdirSync(root, { withFileTypes: true })
+      .filter(e => e.isDirectory() && !e.name.startsWith('.'))
+      .map(e => e.name)
+      .filter(d => fs.existsSync(path.join(root, d, '.claude-plugin', 'plugin.json'))
+        && fs.existsSync(path.join(root, d, '.codex-plugin', 'plugin.json')));
+    assert.ok(pairs.includes('premise') && pairs.includes('route'), 'the hook-only plugins carry both manifests');
+    for (const d of pairs) {
+      const claude = JSON.parse(fs.readFileSync(path.join(root, d, '.claude-plugin', 'plugin.json'), 'utf8')).version;
+      const codex = JSON.parse(fs.readFileSync(path.join(root, d, '.codex-plugin', 'plugin.json'), 'utf8')).version;
+      assert.equal(codex, claude, `${d}: .codex-plugin version ${codex} differs from .claude-plugin version ${claude}`);
+    }
+  });
 });
 
 describe('contributor skills stay out of the packaged plugin set', () => {
