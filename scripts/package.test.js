@@ -1219,7 +1219,9 @@ describe('plugin directory registration', () => {
       .map(e => e.name)
       .filter(d => fs.existsSync(path.join(root, d, '.claude-plugin', 'plugin.json'))
         && fs.existsSync(path.join(root, d, '.codex-plugin', 'plugin.json')));
-    assert.ok(pairs.includes('premise') && pairs.includes('route'), 'the hook-only plugins carry both manifests');
+    for (const d of KNOWN_UTILITY_DIRS) {
+      assert.ok(pairs.includes(d), `${d}: a declared utility plugin carries both .claude-plugin and .codex-plugin manifests`);
+    }
     for (const d of pairs) {
       const claude = JSON.parse(fs.readFileSync(path.join(root, d, '.claude-plugin', 'plugin.json'), 'utf8')).version;
       const codex = JSON.parse(fs.readFileSync(path.join(root, d, '.codex-plugin', 'plugin.json'), 'utf8')).version;
