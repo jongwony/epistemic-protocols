@@ -40,7 +40,7 @@ codex plugin add premise@epistemic-protocols
 
 An account that added the marketplace before premise existed refreshes it first — `claude plugin marketplace update epistemic-protocols` or `codex plugin marketplace upgrade epistemic-protocols`, or `git pull` in a local checkout added as the marketplace — or the install does not find premise.
 
-On Claude Code, a route older than 0.29.0 installed beside it also sends the premise index, so the session gets it twice: update route (`claude plugin update route@epistemic-protocols`) or run `scripts/install.sh` again.
+On Claude Code, a route older than 0.29.0 installed beside it can also send the premise index, so the session can get it twice: update route (`claude plugin update route@epistemic-protocols`) or run `scripts/install.sh` again.
 
 Then review and trust the plugin's hooks — installing a plugin does not trust them, and Codex skips a plugin-bundled hook until its current definition is trusted, so every hook stays off until this step is done:
 
