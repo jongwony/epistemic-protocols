@@ -13,7 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
 import { ARMS, checkVariants, isPremiseDocument, patchSource, restoreDocs, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
@@ -351,13 +351,23 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), "as copied at build");
     fs.writeFileSync(built, builtText);
     restoreDocs(prepared.plugins["as-shipped"]);
-    // A shipped index whose paths left the cell's documents directory is refused.
+    // A shipped premise entry that is not exactly the index rendered against
+    // the cell's documents directory is refused: paths moved elsewhere, or one
+    // path pointing at a file beside the document.
     const shipped = prepared.rendered["as-shipped"];
-    const moved = { ...prepared.rendered, "as-shipped": { ...shipped, session: shipped.session.split(prepared.plugins["as-shipped"].docsDir).join("/nonexistent") } };
-    assert.throws(() => checkVariants({ arms: ["shipped"], rendered: moved, plugins: prepared.plugins }), /documents directory/);
-    // A paths arm whose subagent gets no index at all is refused.
-    const silent = { ...prepared.rendered, "no-lead": { ...prepared.rendered["no-lead"], subagent: "" } };
-    assert.throws(() => checkVariants({ arms: ["paths"], rendered: silent, plugins: prepared.plugins }), /paths: subagent index without leads/);
+    const corrupt = (edit) => {
+      const parts = shipped.sessionParts.map((p, i) => (i === 1 ? edit(p) : p));
+      return { ...prepared.rendered, "as-shipped": { ...shipped, sessionParts: parts, session: parts.filter(Boolean).join("\n") } };
+    };
+    const docsDir = prepared.plugins["as-shipped"].docsDir;
+    for (const bad of [corrupt((p) => p.split(docsDir).join("/nonexistent")), corrupt((p) => p.replace(".md`", ".md.bak`"))]) {
+      assert.throws(() => checkVariants({ arms: ["shipped"], rendered: bad, plugins: prepared.plugins }), /documents directory/);
+    }
+    // A paths arm whose subagent gets no index, or the header alone, is refused.
+    for (const subagent of ["", PREMISE_HEADER]) {
+      const silent = { ...prepared.rendered, "no-lead": { ...prepared.rendered["no-lead"], subagent } };
+      assert.throws(() => checkVariants({ arms: ["paths"], rendered: silent, plugins: prepared.plugins }), /paths: subagent index/);
+    }
     const cells = planCells({ cases: CASES, arms: Object.keys(ARMS), lengths: Object.keys(LENGTHS), reps: 2, longTokens: 2000 }, prepared);
     assert.equal(cells.length, CASES.length * Object.keys(ARMS).length * Object.keys(LENGTHS).length * 2);
     const clause = cells.find((c) => c.arm === "clause");
