@@ -40,7 +40,7 @@ codex plugin marketplace add https://github.com/jongwony/epistemic-protocols.git
 codex plugin add premise@epistemic-protocols
 ```
 
-Install route 0.29.0 or later beside it. An older route also sends the premise index, so the session gets it twice. Update route first (`claude plugin update route@epistemic-protocols`), or run `scripts/install.sh` again.
+Where route is installed beside it, it must be 0.29.0 or later: an older route also sends the premise index, so the session gets it twice. Update route first (`claude plugin update route@epistemic-protocols`), or run `scripts/install.sh` again.
 
 Then review and trust the plugin's hooks — installing a plugin does not trust them, and Codex skips a plugin-bundled hook until its current definition is trusted, so every hook stays off until this step is done:
 
