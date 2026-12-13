@@ -1225,6 +1225,9 @@ describe('plugin directory registration', () => {
     for (const d of pairs) {
       const claude = JSON.parse(fs.readFileSync(path.join(root, d, '.claude-plugin', 'plugin.json'), 'utf8')).version;
       const codex = JSON.parse(fs.readFileSync(path.join(root, d, '.codex-plugin', 'plugin.json'), 'utf8')).version;
+      for (const [manifest, version] of [['.claude-plugin', claude], ['.codex-plugin', codex]]) {
+        assert.ok(typeof version === 'string' && version.length > 0, `${d}: ${manifest} carries no version`);
+      }
       assert.equal(codex, claude, `${d}: .codex-plugin version ${codex} differs from .claude-plugin version ${claude}`);
     }
   });
