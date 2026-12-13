@@ -1209,26 +1209,21 @@ describe('plugin directory registration', () => {
     );
   });
 
-  it('every plugin directory with both manifests carries one version in both', () => {
-    // codex-manifest-sync reads skill records, so a plugin that ships hooks
-    // alone (route, premise) reaches no version comparison there; this reads
-    // the disk instead.
+  it('every utility plugin carries both manifests, with one version in both', () => {
+    // codex-manifest-sync compares the two manifests of every skill-bearing
+    // plugin from its skill records; a utility plugin that ships hooks alone
+    // (KNOWN_UTILITY_DIRS) has no skill record, so this reads its manifests
+    // off the disk.
     const root = path.resolve(__dirname, '..');
-    const pairs = fs.readdirSync(root, { withFileTypes: true })
-      .filter(e => e.isDirectory() && !e.name.startsWith('.'))
-      .map(e => e.name)
-      .filter(d => fs.existsSync(path.join(root, d, '.claude-plugin', 'plugin.json'))
-        && fs.existsSync(path.join(root, d, '.codex-plugin', 'plugin.json')));
     for (const d of KNOWN_UTILITY_DIRS) {
-      assert.ok(pairs.includes(d), `${d}: a declared utility plugin carries both .claude-plugin and .codex-plugin manifests`);
-    }
-    for (const d of pairs) {
-      const claude = JSON.parse(fs.readFileSync(path.join(root, d, '.claude-plugin', 'plugin.json'), 'utf8')).version;
-      const codex = JSON.parse(fs.readFileSync(path.join(root, d, '.codex-plugin', 'plugin.json'), 'utf8')).version;
-      for (const [manifest, version] of [['.claude-plugin', claude], ['.codex-plugin', codex]]) {
+      const versions = ['.claude-plugin', '.codex-plugin'].map(manifest => {
+        const file = path.join(root, d, manifest, 'plugin.json');
+        assert.ok(fs.existsSync(file), `${d}: ${manifest}/plugin.json is missing`);
+        const version = JSON.parse(fs.readFileSync(file, 'utf8')).version;
         assert.ok(typeof version === 'string' && version.length > 0, `${d}: ${manifest} carries no version`);
-      }
-      assert.equal(codex, claude, `${d}: .codex-plugin version ${codex} differs from .claude-plugin version ${claude}`);
+        return version;
+      });
+      assert.equal(versions[1], versions[0], `${d}: .codex-plugin version ${versions[1]} differs from .claude-plugin version ${versions[0]}`);
     }
   });
 });
