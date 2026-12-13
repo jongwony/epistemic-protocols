@@ -57,12 +57,25 @@ test("a fork, which inherits the conversation, receives nothing", () => {
   }
 });
 
-test("another event, an unresolved root, or a malformed payload renders nothing", () => {
+test("another event or an unresolved root renders nothing", () => {
   const host = makeHost();
   try {
     assert.equal(render(payload("general-purpose", "SessionStart"), host.env), "");
     assert.equal(render(payload("general-purpose"), { pluginRoot: "/nonexistent" }), "");
     assert.equal(render("not json", { pluginRoot: "/nonexistent" }), "");
+  } finally {
+    cleanup(host);
+  }
+});
+
+test("a malformed payload is read as a fresh SubagentStart, and the index goes out", () => {
+  const host = makeHost();
+  try {
+    for (const raw of ["not json", "", "null"]) {
+      const out = JSON.parse(render(raw, host.env));
+      assert.equal(out.hookSpecificOutput.hookEventName, "SubagentStart");
+      assert.equal(out.hookSpecificOutput.additionalContext, renderPremise(host.premise));
+    }
   } finally {
     cleanup(host);
   }
