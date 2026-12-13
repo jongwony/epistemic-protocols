@@ -35,12 +35,28 @@ claude plugin marketplace add "https://github.com/$REPO" < /dev/null 2>/dev/null
 claude plugin marketplace update "$MARKETPLACE" < /dev/null || true
 
 echo "Fetching plugin list..."
-plugins=$(curl -fsSL "$MANIFEST_URL" \
+manifest=$(curl -fsSL "$MANIFEST_URL")
+plugins=$(printf '%s' "$manifest" \
   | python3 -c "import json,sys; [print(p['name']) for p in json.load(sys.stdin)['plugins']]")
 
 installed=0
 skipped=0
 opted_out=""
+behind=""
+
+# Where `update` exits non-zero, whether the plugin is still behind the
+# version the marketplace serves: prints "<installed> <served>" when the two
+# differ, nothing when they match, and "unknown" when either cannot be read.
+behind_versions() {
+  local name="$1" source served current
+  source=$(printf '%s' "$manifest" | python3 -c "import json,sys; print(next(p['source'] for p in json.load(sys.stdin)['plugins'] if p['name']==sys.argv[1]))" "$name" 2>/dev/null) || { echo unknown; return; }
+  served=$(curl -fsSL "https://raw.githubusercontent.com/$REPO/main/${source#./}/.claude-plugin/plugin.json" 2>/dev/null \
+    | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])" 2>/dev/null) || { echo unknown; return; }
+  current=$(claude plugin list --json < /dev/null 2>/dev/null \
+    | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin) if p['id']==sys.argv[1]))" "$name@$MARKETPLACE" 2>/dev/null) || { echo unknown; return; }
+  [[ "$current" != "$served" ]] && echo "$current $served"
+  return 0
+}
 
 for p in $plugins; do
   if [[ " $SKIP_PLUGINS " == *" $p "* ]]; then
@@ -50,7 +66,16 @@ for p in $plugins; do
   if claude plugin install "$p@$MARKETPLACE" < /dev/null 2>/dev/null; then
     installed=$((installed + 1))
     # Install leaves an already-installed plugin at its installed version.
-    claude plugin update "$p@$MARKETPLACE" < /dev/null 2>/dev/null || true
+    if ! claude plugin update "$p@$MARKETPLACE" < /dev/null 2>/dev/null; then
+      versions=$(behind_versions "$p")
+      if [[ "$versions" == unknown ]]; then
+        echo "  Warning: updating $p failed, and its installed version could not be checked — run: claude plugin update $p@$MARKETPLACE" >&2
+        behind="$behind $p"
+      elif [[ -n "$versions" ]]; then
+        echo "  Warning: $p is still at ${versions% *}; the marketplace serves ${versions#* } — run: claude plugin update $p@$MARKETPLACE" >&2
+        behind="$behind $p"
+      fi
+    fi
     # Install does not guarantee activation: a plugin that was already
     # installed and later disabled (via /plugin, or a project-scope
     # `enabledPlugins: false`) reports "already installed" and stays off.
@@ -70,3 +95,7 @@ for p in $opted_out; do
   echo "Not installed (opt-in): $p — add it with: claude plugin install $p@$MARKETPLACE"
 done
 echo "Get started by invoking a protocol, e.g. /inquire before you hand work to the AI."
+if [[ -n "$behind" ]]; then
+  echo "Not up to date:$behind — see the warnings above." >&2
+  exit 1
+fi
