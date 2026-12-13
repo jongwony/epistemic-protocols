@@ -244,13 +244,9 @@ export {
   TABLE_HEADER,
   readPurpose,
   renderRouting,
-  configDir,
   deriveProtocols,
-  identify,
   isMain,
   parsePayload,
-  pluginRoot,
-  readJson,
   renderTable,
   selectProtocol,
 };
