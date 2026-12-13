@@ -54,5 +54,4 @@ if (isMain(import.meta.url)) {
   try { raw = fs.readFileSync(0, "utf8"); } catch {}
   const out = render(raw);
   if (out) process.stdout.write(out + "\n");
-  process.exit(0);
 }
