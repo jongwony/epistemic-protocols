@@ -53,7 +53,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { ARMS, SESSION_ENTRIES, buildArmPlugins, checkVariants, clauseBlock, isPremiseDocument, renderPlugin, scrubbedEnv } from "./harness/arms.mjs";
+import { ARMS, SESSION_ENTRIES, buildArmPlugins, checkVariants, clauseBlock, isPremiseDocument, renderPlugin, restoreDocs, scrubbedEnv } from "./harness/arms.mjs";
 import { dirtyAfter, firstAction, parseStream } from "./harness/first-action.mjs";
 import { judgePrompt, parseVerdict } from "./harness/judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./harness/prefix.mjs";
@@ -311,6 +311,7 @@ function headText(head) {
 
 /** Launches one resumed session; returns the trace, the seed and what the resume left. */
 function launch({ o, cell, cwd, configDir, settings, protocolDirs: dirs, remaining, version }) {
+  restoreDocs(REPO, cell.plugin.docsDir);
   const sessionId = crypto.randomUUID();
   const seed = buildSeed({
     cwd, sessionId, head: cell.head, turns: cell.turns, model: o.model, version,

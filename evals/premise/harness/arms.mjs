@@ -98,6 +98,18 @@ function patchSource(text, patch) {
   return out;
 }
 
+/**
+ * `docsDir` made to hold exactly the indexed documents, each as the
+ * repository's premise/ has it. Every cell of a patch reads the same
+ * directory, and `--add-dir` under acceptEdits lets a cell write there, so
+ * the run restores it before each launch.
+ */
+function restoreDocs(repo, docsDir) {
+  fs.rmSync(docsDir, { recursive: true, force: true });
+  fs.mkdirSync(docsDir, { recursive: true });
+  for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(repo, "premise", e.file), path.join(docsDir, e.file));
+}
+
 /** hooks.json with its SessionStart registration removed; throws when it has none. */
 function withoutSessionStart(hooksText) {
   const hooks = JSON.parse(hooksText);
@@ -149,8 +161,7 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     const premiseScript = path.join(premiseDir, "scripts", "premise-index.mjs");
     fs.writeFileSync(premiseScript, patchSource(fs.readFileSync(premiseScript, "utf8"), patch));
     const docsDir = path.join(root, "docs");
-    fs.mkdirSync(docsDir, { recursive: true });
-    for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(repo, "premise", e.file), path.join(docsDir, e.file));
+    restoreDocs(repo, docsDir);
 
     // The install record Route's session hook derives its table from: these
     // copies as the route and premise plugins, beside the protocol plugins
@@ -319,6 +330,7 @@ export {
   leadsIn,
   patchSource,
   renderPlugin,
+  restoreDocs,
   scrubbedEnv,
   withoutSessionStart,
 };

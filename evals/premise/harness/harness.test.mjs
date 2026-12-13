@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
-import { ARMS, checkVariants, isPremiseDocument, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
+import { ARMS, checkVariants, isPremiseDocument, patchSource, restoreDocs, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./prefix.mjs";
@@ -333,6 +333,15 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     // A variant rendering what shipped renders is refused.
     const same = { ...prepared.rendered, "no-lead": prepared.rendered["as-shipped"] };
     assert.throws(() => checkVariants({ arms: ["paths"], rendered: same, plugins: prepared.plugins }), /refusing to run/);
+    // A cell that edits or adds a file in the shared documents directory is
+    // undone before the next launch.
+    const docs = prepared.plugins["as-shipped"].docsDir;
+    const pristine = fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8");
+    fs.writeFileSync(path.join(docs, PREMISE_INDEX[0].file), "edited by a cell");
+    fs.writeFileSync(path.join(docs, "new-premise.md"), "added by a cell");
+    restoreDocs(path.resolve(HERE, "..", "..", ".."), docs);
+    assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), pristine);
+    assert.deepEqual(fs.readdirSync(docs).sort(), PREMISE_INDEX.map((e) => e.file).sort());
     // A shipped index whose paths left the cell's documents directory is refused.
     const shipped = prepared.rendered["as-shipped"];
     const moved = { ...prepared.rendered, "as-shipped": { ...shipped, session: shipped.session.split(prepared.plugins["as-shipped"].docsDir).join("/nonexistent") } };
