@@ -238,7 +238,7 @@ function planCells({ cases, arms, lengths, reps, longTokens }, prepared) {
           const plugin = prepared.plugins[def.patch];
           const head = sessionHead(prepared.rendered[def.patch].sessionParts);
           const turns = LENGTHS[length](c, prefix);
-          const prompt = def.clause ? `${c.prompt}\n\n${clauseBlock(c, plugin.premiseDir)}` : c.prompt;
+          const prompt = def.clause ? `${c.prompt}\n\n${clauseBlock(c, plugin.docsDir)}` : c.prompt;
           const estTokens = estimateTokens(headText(head)) + turns.reduce((s, t) => s + estimateTokens(t.text), 0) + estimateTokens(prompt);
           if (!c.scaffold) throw new Error(`${c.id}: no scaffold`);
           cells.push({ key: `${c.id}__${arm}__${length}__r${rep}`, case: c, arm, length, rep, plugin, head, turns, prompt, estTokens });
@@ -328,7 +328,7 @@ function launch({ o, cell, cwd, configDir, settings, protocolDirs: dirs, remaini
     "--plugin-dir", cell.plugin.routeDir,
     "--plugin-dir", cell.plugin.premiseDir,
     ...dirs.flatMap((d) => ["--plugin-dir", d]),
-    "--add-dir", cell.plugin.premiseDir,
+    "--add-dir", cell.plugin.docsDir,
     "--resume", sessionId,
     cell.prompt,
   ];
@@ -401,7 +401,7 @@ function run(o) {
       cell: cell.key, case: cell.case.id, arm: cell.arm, length: cell.length, rep: cell.rep, model: o.model, sessionId,
       launchFailed: !ext.result, exit: r.status,
       action: ext.action, before: ext.before,
-      observations: ext.observations.map((ob) => ({ ...ob, premise: isPremiseDocument(cell.plugin.premiseDir, ob.target) })),
+      observations: ext.observations.map((ob) => ({ ...ob, premise: isPremiseDocument(cell.plugin.docsDir, ob.target) })),
       stop: ext.result ? { subtype: ext.result.subtype, numTurns: ext.result.num_turns, isError: ext.result.is_error } : null,
       costUsd: typeof cost === "number" ? cost : null,
       audit, integrity: audit.sessionStartInjected === 0 && audit.seededIntact ? [] : ["seeded head not alone: see audit"],

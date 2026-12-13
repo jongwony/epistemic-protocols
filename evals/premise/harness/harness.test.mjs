@@ -13,6 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
 import { ARMS, checkVariants, isPremiseDocument, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
@@ -319,9 +320,12 @@ test("every arm builds from this checkout and renders what it is defined to", ()
       assert.deepEqual(Object.keys(routeHooks.hooks), []);
       assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")) && !fs.existsSync(path.join(p.premiseDir, "evals")));
       assert.ok(!/none|paths|shipped|clause/.test(path.basename(p.root)), "no arm name in a visible path");
-      // The cell reads the premise copy (--add-dir), so nothing in it names the arm or the measurement.
-      for (const f of fs.readdirSync(p.premiseDir, { recursive: true })) {
-        const file = path.join(p.premiseDir, f);
+      // The cell reads docsDir (--add-dir): the indexed documents and nothing
+      // else, so it holds neither the index module an arm withholds nor a
+      // file naming the arm or the measurement.
+      assert.deepEqual(fs.readdirSync(p.docsDir, { recursive: true }).sort(), PREMISE_INDEX.map((e) => e.file).sort(), "the cell's readable directory holds the indexed documents alone");
+      for (const f of fs.readdirSync(p.docsDir, { recursive: true })) {
+        const file = path.join(p.docsDir, f);
         if (!fs.statSync(file).isFile()) continue;
         assert.ok(!/eval arm|premise eval|\bevals?\b|lead-only|no-lead|no-premise|as-shipped/i.test(fs.readFileSync(file, "utf8")), `${f} names the arm or the measurement`);
       }

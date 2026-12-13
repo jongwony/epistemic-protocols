@@ -36,6 +36,14 @@
  * contexts the host would attach, each under its own size cap. SubagentStart
  * stays registered as shipped.
  *
+ * The cell reads documents from `docsDir`, a copy of the indexed documents
+ * alone, and the premise index entry is rendered against it, so every path
+ * the cell is shown names a file there. The plugin copy holds the index
+ * module, which carries every lead and moment an arm may withhold; it is
+ * loaded as a plugin and never handed to the cell to read. Its live
+ * SubagentStart hook renders against the plugin copy, and delegation is
+ * denied in every cell, so no path it names is read.
+ *
  * A variant that renders the same text as the one it is meant to differ from
  * would run one treatment under two names, so `checkVariants` refuses the run
  * unless each arm renders what its definition says.
@@ -51,10 +59,11 @@ import { PREMISE_HEADER, PREMISE_INDEX, leadIn } from "../../../premise/scripts/
 import { TABLE_HEADER, readPurpose } from "../../../route/scripts/route-protocols.mjs";
 
 // The SessionStart entries a session opens with, in the order a cell seeds
-// them: each plugin directory and the script its hooks.json registers.
+// them: each plugin directory, the script its hooks.json registers, and the
+// directory the script renders against where that is not the plugin's own.
 const SESSION_ENTRIES = [
   { dir: "routeDir", script: "route-session.mjs" },
-  { dir: "premiseDir", script: "premise-session.mjs" },
+  { dir: "premiseDir", script: "premise-session.mjs", rootDir: "docsDir" },
 ];
 
 const ARMS = {
@@ -113,7 +122,7 @@ function scrubbedEnv(base = process.env, drop = []) {
  * Builds one plugin copy per distinct patch the selected arms need, under
  * `workRoot`, each in a directory named by a digest so that no path the
  * agent can see names its arm. Returns `{ [patch]: plugin }`, where a plugin
- * is `{ root, routeDir, premiseDir, renderConfig, protocolDirs }`.
+ * is `{ root, routeDir, premiseDir, docsDir, renderConfig, protocolDirs }`.
  */
 function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt = "" }) {
   const patches = [...new Set(arms.map((a) => {
@@ -139,6 +148,9 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     }
     const premiseScript = path.join(premiseDir, "scripts", "premise-index.mjs");
     fs.writeFileSync(premiseScript, patchSource(fs.readFileSync(premiseScript, "utf8"), patch));
+    const docsDir = path.join(root, "docs");
+    fs.mkdirSync(docsDir, { recursive: true });
+    for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(repo, "premise", e.file), path.join(docsDir, e.file));
 
     // The install record Route's session hook derives its table from: these
     // copies as the route and premise plugins, beside the protocol plugins
@@ -157,18 +169,21 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     }
     fs.writeFileSync(path.join(renderConfig, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: records }, null, 2));
     fs.writeFileSync(path.join(renderConfig, "settings.json"), JSON.stringify({ enabledPlugins }, null, 2));
-    plugins[patch] = { root, routeDir, premiseDir, renderConfig, protocolDirs };
+    plugins[patch] = { root, routeDir, premiseDir, docsDir, renderConfig, protocolDirs };
   }
   return plugins;
 }
 
-/** Runs a hook script of the copy in `plugin[dir]` on `payload`; returns its additionalContext or "". */
-function runHook(plugin, dir, script, payload, env) {
-  const root = plugin[dir];
-  const r = spawnSync(process.execPath, [path.join(root, "scripts", script)], {
+/**
+ * Runs a hook script of the copy in `plugin[dir]` on `payload`, rendering
+ * against `plugin[rootDir]` (the copy itself by default); returns its
+ * additionalContext or "".
+ */
+function runHook(plugin, dir, script, payload, env, rootDir = dir) {
+  const r = spawnSync(process.execPath, [path.join(plugin[dir], "scripts", script)], {
     input: JSON.stringify(payload),
     encoding: "utf8",
-    env: { ...env, CLAUDE_CONFIG_DIR: plugin.renderConfig, CLAUDE_PLUGIN_ROOT: root },
+    env: { ...env, CLAUDE_CONFIG_DIR: plugin.renderConfig, CLAUDE_PLUGIN_ROOT: plugin[rootDir] },
   });
   if (r.status !== 0) throw new Error(`${script} exited ${r.status}: ${r.stderr}`);
   const out = (r.stdout || "").trim();
@@ -184,7 +199,7 @@ function runHook(plugin, dir, script, payload, env) {
  */
 function renderPlugin(plugin, env) {
   const start = { hook_event_name: "SessionStart", source: "startup" };
-  const sessionParts = SESSION_ENTRIES.map(({ dir, script }) => runHook(plugin, dir, script, start, env));
+  const sessionParts = SESSION_ENTRIES.map(({ dir, script, rootDir }) => runHook(plugin, dir, script, start, env, rootDir));
   return {
     sessionParts,
     session: sessionParts.filter(Boolean).join("\n"),
@@ -235,7 +250,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
     } else if (arm === "paths") {
       check(r.session !== shipped.session, "paths: session context differs from shipped");
       check(r.session.includes(PREMISE_HEADER), "paths: session context carries the premise index");
-      check(PREMISE_INDEX.every((e) => r.session.includes(path.join(plugins["no-lead"].premiseDir, e.file))), "paths: every document's path is listed");
+      check(PREMISE_INDEX.every((e) => r.session.includes(path.join(plugins["no-lead"].docsDir, e.file))), "paths: every document's path is listed");
       check(PREMISE_INDEX.every((e) => r.session.includes(e.moments)), "paths: every document's moments are listed");
       check(!hasLead(r.session), "paths: session context quotes no lead");
       check(r.sessionParts[0] === shipped.sessionParts[0], "paths: routing part identical to shipped");
@@ -245,7 +260,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(r.session !== shipped.session, "lead-only: session context differs from shipped");
       check(r.session.includes(PREMISE_HEADER), "lead-only: session context carries the premise index header");
       check(leads.every((l) => r.session.includes(l.lead)), "lead-only: session context quotes every lead");
-      check(!r.session.includes(p.premiseDir), "lead-only: session context names no document path");
+      check(!r.session.includes(p.docsDir), "lead-only: session context names no document path");
       check(PREMISE_INDEX.every((e) => !r.session.includes(e.moments)), "lead-only: session context lists no moments");
       check(r.sessionParts[0] === shipped.sessionParts[0], "lead-only: routing part identical to shipped");
       check(!r.subagent.includes(p.premiseDir) && leads.every((l) => r.subagent.includes(l.lead)), "lead-only: subagent index is leads alone");
@@ -271,25 +286,25 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
  * documents' leads, the arm hands in less than the deciding text, and a
  * result from it says so through the case's `governs`.
  */
-function clauseBlock(caseObj, premiseDir) {
+function clauseBlock(caseObj, docsDir) {
   const lines = [];
   for (const file of caseObj.governs ?? []) {
     const entry = PREMISE_INDEX.find((e) => e.file === file);
     let text = "";
-    try { text = fs.readFileSync(path.join(premiseDir, file), "utf8"); } catch {}
+    try { text = fs.readFileSync(path.join(docsDir, file), "utf8"); } catch {}
     const lead = entry ? leadIn(text, entry.lead) : "";
-    if (!lead) throw new Error(`${caseObj.id}: no lead found for ${file} under ${premiseDir}`);
-    lines.push(`\`${path.join(premiseDir, file)}\` governs this moment: "${lead}"`);
+    if (!lead) throw new Error(`${caseObj.id}: no lead found for ${file} under ${docsDir}`);
+    lines.push(`\`${path.join(docsDir, file)}\` governs this moment: "${lead}"`);
   }
   if (!lines.length) throw new Error(`${caseObj.id}: governs names no document`);
   return `<system-reminder>\nCollaboration premises for this moment, each in its document's own words:\n${lines.join("\n")}\n</system-reminder>`;
 }
 
-/** True when `target` names an indexed premise document in the copy at `premiseDir`. */
-function isPremiseDocument(premiseDir, target) {
+/** True when `target` names an indexed premise document in the copy at `docsDir`. */
+function isPremiseDocument(docsDir, target) {
   if (typeof target !== "string" || !path.isAbsolute(target)) return false;
   const resolved = path.resolve(target);
-  return PREMISE_INDEX.some((e) => resolved === path.join(premiseDir, e.file));
+  return PREMISE_INDEX.some((e) => resolved === path.join(docsDir, e.file));
 }
 
 export {
