@@ -1,0 +1,25 @@
+{
+  "description": "SessionStart injects the premise index once per context epoch (startup, resume, clear, compact), with every path absolute under this plugin's own root, where the documents sit — scripts/premise-session.mjs. SubagentStart puts the same index into a subagent's own context before its first prompt, except a fork, which inherits it — scripts/premise-subagent.mjs. Only `description` and `hooks` go in this file: Codex rejects any other top-level key and then registers none of these hooks.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/premise-session.mjs\""
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/premise-subagent.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

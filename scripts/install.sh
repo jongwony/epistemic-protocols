@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install every plugin in the epistemic-protocols marketplace for Claude Code:
-# the core protocols and route. SKIP_PLUGINS below is
+# the core protocols, route and premise. SKIP_PLUGINS below is
 # where a plugin would be left out of the default install.
 # Idempotent: a re-run adds new plugins and brings installed ones to the
 # marketplace's current version.
@@ -18,9 +18,11 @@ MANIFEST_URL="https://raw.githubusercontent.com/$REPO/main/.claude-plugin/market
 # from the manifest; this is the one hand-maintained exclusion, guarded by
 # scripts/package.test.js against naming a plugin the manifest no longer has.
 # Nothing is left out:
-#   route — its session-start purpose and protocol table let the agent
-#           reach a protocol without the user naming one.
-# Leave it out after install with: claude plugin disable route@epistemic-protocols
+#   route   — its session-start purpose and protocol table let the agent
+#             reach a protocol without the user naming one.
+#   premise — its session-start index lets the agent reach a collaboration
+#             premise at the moment it binds.
+# Leave either out after install with: claude plugin disable <name>@epistemic-protocols
 SKIP_PLUGINS=""
 
 command -v claude >/dev/null 2>&1 || { echo "Error: claude CLI not found. Install Claude Code first." >&2; exit 1; }

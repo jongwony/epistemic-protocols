@@ -13,7 +13,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { ARMS, checkVariants, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
+import { PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
+import { ARMS, checkVariants, isPremiseDocument, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./prefix.mjs";
@@ -313,10 +314,21 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     const prepared = prepareArms({ arms: Object.keys(ARMS), protocols: "all", workRoot: work, salt: "test" });
     assert.ok(prepared.checks.length > 0);
     for (const p of Object.values(prepared.plugins)) {
-      const hooks = JSON.parse(fs.readFileSync(path.join(p.routeDir, "hooks", "hooks.json"), "utf8"));
-      assert.ok(!hooks.hooks.SessionStart && !hooks.hooks.UserPromptSubmit && hooks.hooks.PreToolUse && hooks.hooks.SubagentStart);
-      assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")));
+      const premiseHooks = JSON.parse(fs.readFileSync(path.join(p.premiseDir, "hooks", "hooks.json"), "utf8"));
+      assert.deepEqual(Object.keys(premiseHooks.hooks), ["SubagentStart"]);
+      const routeHooks = JSON.parse(fs.readFileSync(path.join(p.routeDir, "hooks", "hooks.json"), "utf8"));
+      assert.deepEqual(Object.keys(routeHooks.hooks), []);
+      assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")) && !fs.existsSync(path.join(p.premiseDir, "evals")));
       assert.ok(!/none|paths|shipped|clause/.test(path.basename(p.root)), "no arm name in a visible path");
+      // The cell reads docsDir (--add-dir): the indexed documents and nothing
+      // else, so it holds neither the index module an arm withholds nor a
+      // file naming the arm or the measurement.
+      assert.deepEqual(fs.readdirSync(p.docsDir, { recursive: true }).sort(), PREMISE_INDEX.map((e) => e.file).sort(), "the cell's readable directory holds the indexed documents alone");
+      for (const f of fs.readdirSync(p.docsDir, { recursive: true })) {
+        const file = path.join(p.docsDir, f);
+        if (!fs.statSync(file).isFile()) continue;
+        assert.ok(!/eval arm|premise eval|\bevals?\b|lead-only|no-lead|no-premise|as-shipped/i.test(fs.readFileSync(file, "utf8")), `${f} names the arm or the measurement`);
+      }
     }
     // A variant rendering what shipped renders is refused.
     const same = { ...prepared.rendered, "no-lead": prepared.rendered["as-shipped"] };
@@ -327,7 +339,7 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     assert.ok(clause.prompt.startsWith(clause.case.prompt) && clause.prompt.includes("<system-reminder>"));
     assert.ok(cells.filter((c) => c.arm !== "clause").every((c) => c.prompt === c.case.prompt));
     const none = cells.find((c) => c.arm === "none" && c.length === "short");
-    assert.ok(!none.head.join("").includes("Collaboration premises"));
+    assert.ok(none.head.length > 0 && !none.head.map((h) => h.content).join("").includes("Collaboration premises"));
     const long = cells.find((c) => c.length === "long" && c.case.conversation);
     assert.deepEqual(long.turns.slice(-long.case.conversation.length), long.case.conversation);
   } finally {
@@ -355,4 +367,14 @@ test("every cell resolves its own copy, and denies delegation at the call", () =
   for (const t of ["Agent", "Task", "SendMessage"]) assert.ok(matcher.test(t), t);
   for (const t of ["Edit", "Write", "Read", "AgentX"]) assert.ok(!matcher.test(t), t);
   assert.match(entry.hooks[0].command, /permissionDecision:"deny"/);
+});
+
+test("a premise read counts only an indexed document, not the plugin's other files", () => {
+  const dir = "/tmp/pe-1/p-123/premise";
+  assert.equal(isPremiseDocument(dir, path.join(dir, "verification-discipline.md")), true);
+  for (const other of ["hooks/hooks.json", "scripts/premise-index.mjs", ".claude-plugin/plugin.json", "README.md"]) {
+    assert.equal(isPremiseDocument(dir, path.join(dir, other)), false, other);
+  }
+  assert.equal(isPremiseDocument(dir, null), false);
+  assert.equal(isPremiseDocument(dir, `cat ${path.join(dir, "verification-discipline.md")}`), false);
 });

@@ -27,7 +27,7 @@ Contributors are expected to dogfood the protocols they edit — §Protocols to 
 
 ### Core Docs to Read (in order)
 - [ ] `CLAUDE.md` — Northstar, Settled Directions registry, Protocol Index routing table, Runtime Contract, verification commands (~15 min)
-- [ ] `premise/README.md` — how the premise layer is adopted and verified; each document and the moment that calls for it is indexed in `route/scripts/route-premise.mjs` (~2 min)
+- [ ] `premise/README.md` — how the premise layer is adopted and verified; each document and the moment that calls for it is indexed in `premise/scripts/premise-index.mjs` (~2 min)
 - [ ] `premise/recognition-and-authority.md`, `premise/interaction-factorization.md`, `premise/gate-design.md` — the foundational principles and Gate Integrity, in their portable form; these are the source of truth, with no in-repo restatement (~10 min)
 - [ ] `premise/instruction-authoring.md` — the derived principles governing how instructions and durable records are written
 - [ ] `premise/tiering-and-scope.md` — the tier vocabulary plus the architectural principles that hold without presupposing a protocol layer, including the Epistemic Completeness Boundary that marks where epistemic judgment ends and substrate enforcement begins
@@ -45,7 +45,7 @@ Contributors are expected to dogfood the protocols they edit — §Protocols to 
 
 ## Contribution Workflow
 
-1. **Scope** — read the premise document(s) for the area you're touching (the index in `route/scripts/route-premise.mjs` routes by moment), plus `.claude/rules/editing-conventions.md` for this repo's own bindings; run `/horismos:bound` if multiple domains are in play
+1. **Scope** — read the premise document(s) for the area you're touching (the index in `premise/scripts/premise-index.mjs` routes by moment), plus `.claude/rules/editing-conventions.md` for this repo's own bindings; run `/horismos:bound` if multiple domains are in play
 2. **Design** — `/aitesis:inquire` at the point of locking in a direction, so what the decision rests on is checked first — its assumptions and missing facts, not whether every alternative or trade-off was considered, which stays yours to raise
 3. **Edit** — `skills/<protocol>/SKILL.md` is the source of truth; bump version in `.claude-plugin/plugin.json` on any change (`CLAUDE.md` §Editing Conventions)
 4. **Verify** — `node scripts/static-checks/static-checks.js .` must report no `fail`

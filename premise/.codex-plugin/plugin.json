@@ -1,0 +1,33 @@
+{
+  "name": "premise",
+  "version": "0.2.0",
+  "description": "Reach each collaboration premise at the moment it binds, without recalling which exist — the session start carries every premise document's lead clause and the moments it governs, and the document itself is read when its moment arrives",
+  "author": {
+    "name": "Jongwon Choi",
+    "url": "https://github.com/jongwony"
+  },
+  "homepage": "https://github.com/jongwony/epistemic-protocols",
+  "repository": "https://github.com/jongwony/epistemic-protocols",
+  "license": "MIT",
+  "keywords": [
+    "epistemic-protocols",
+    "hooks",
+    "premise"
+  ],
+  "interface": {
+    "displayName": "Premise",
+    "shortDescription": "Place the premise index at session start and at a subagent's start",
+    "longDescription": "Reach each collaboration premise at the moment it binds, without recalling which exist — the session start carries every premise document's lead clause and the moments it governs, and the document itself is read when its moment arrives",
+    "developerName": "Jongwon Choi",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
+    "websiteURL": "https://github.com/jongwony/epistemic-protocols",
+    "defaultPrompt": [
+      "Start a session and let its opening carry the premises this work rests on"
+    ],
+    "brandColor": "#2563EB"
+  }
+}

@@ -1,6 +1,5 @@
 // Tests for route-session.mjs — the SessionStart injection of the purpose
-// paragraph and the derived table, with the premise index as a second part, on
-// every source alike — and for the derivation in route-protocols.mjs it carries.
+// paragraph and the derived table, on every source alike — and for the derivation in route-protocols.mjs it carries.
 // Run with: node --test
 // Repo precedent: anamnesis/scripts/hypomnesis-write.test.mjs (node:test + node:assert).
 
@@ -11,9 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { PREMISE_HEADER, PREMISE_INDEX } from "./route-premise.mjs";
 import { TABLE_HEADER, deriveProtocols, readPurpose, renderRouting, renderTable, selectProtocol } from "./route-protocols.mjs";
-import { PARTS, buildContext, render } from "./route-session.mjs";
+import { buildContext, render } from "./route-session.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "route-session.mjs");
 
@@ -61,20 +59,8 @@ function makeFixture(spec = {}) {
     JSON.stringify({ enabledPlugins }),
   );
 
-  // The premise layer, where the fixture asks for it: premise/ under the
-  // marketplace checkout the host records, apart from the cache entries.
-  const checkout = path.join(root, "checkout");
-  if (spec.premise) {
-    fs.mkdirSync(path.join(checkout, "premise"), { recursive: true });
-    fs.writeFileSync(path.join(checkout, "premise", PREMISE_INDEX[0].file), "# doc\n");
-    fs.writeFileSync(
-      path.join(configDir, "plugins", "known_marketplaces.json"),
-      JSON.stringify({ mp: { source: { source: "git" }, installLocation: checkout } }),
-    );
-  }
-
   const selfRoot = path.join(cache, spec.self ?? "route", "1.0.0");
-  return { root, configDir, checkout, pluginRoot: selfRoot, env: { configDir, pluginRoot: selfRoot } };
+  return { root, configDir, pluginRoot: selfRoot, env: { configDir, pluginRoot: selfRoot } };
 }
 
 
@@ -337,7 +323,7 @@ test("an unrecognized plugin layout yields no table", () => {
   }
 });
 
-test("no derived protocol and no index means nothing goes out", () => {
+test("no derived protocol and no purpose means nothing goes out", () => {
   const fixture = makeFixture({ self: "route", plugins: [] });
   try {
     assert.equal(buildContext(fixture.env), "");
@@ -364,72 +350,18 @@ test("each table row is one line: command, deficit → resolution, then the decl
   }
 });
 
-test("each part goes out alone: the routing part without the index, the index without it", () => {
-  const fixture = makeFixture({ ...SUITE, premise: true });
-  try {
-    const table = buildContext(fixture.env, "routing");
-    const premise = buildContext(fixture.env, "premise");
-    assert.ok(table.startsWith(TABLE_HEADER));
-    assert.doesNotMatch(table, new RegExp(PREMISE_HEADER));
-    assert.ok(premise.startsWith(PREMISE_HEADER));
-    assert.doesNotMatch(premise, new RegExp(TABLE_HEADER));
-    // With no part named, both go out joined, table first.
-    assert.equal(buildContext(fixture.env), `${table}\n${premise}`);
-  } finally {
-    cleanup(fixture);
-  }
-});
-
-test("hooks.json registers each part as its own SessionStart entry", () => {
-  // Separate entries give each part its own size cap, and one part's
-  // failure cannot suppress the other.
+test("hooks.json registers the routing part as route's one SessionStart entry", () => {
+  // The premise index is the premise plugin's own entry; route registers
+  // nothing else, so nothing of the premise layer rides on it.
   const hooks = JSON.parse(fs.readFileSync(path.join(path.dirname(SCRIPT), "..", "hooks", "hooks.json"), "utf8"));
-  const commands = hooks.hooks.SessionStart.map((entry) => {
-    assert.equal(entry.hooks.length, 1);
-    return entry.hooks[0].command;
-  });
+  assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
   assert.deepEqual(
-    commands,
-    PARTS.map((part) => `node "\${CLAUDE_PLUGIN_ROOT}/scripts/route-session.mjs" ${part}`),
+    hooks.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command)),
+    [[`node "\${CLAUDE_PLUGIN_ROOT}/scripts/route-session.mjs"`]],
   );
 });
 
-test("the premise index follows the table on every source, its paths absolute", () => {
-  const fixture = makeFixture({ ...SUITE, premise: true });
-  try {
-    const expected = [
-      PREMISE_HEADER,
-      `\`${path.join(fixture.checkout, "premise", PREMISE_INDEX[0].file)}\` — Moments: ${PREMISE_INDEX[0].moments}`,
-    ].join("\n");
-    const context = buildContext(fixture.env);
-    assert.ok(context.startsWith(TABLE_HEADER), "the injection begins at the table");
-    assert.ok(context.endsWith(`\n${expected}`), "the index closes the injection");
-    // The table sits before the index, unchanged by it.
-    assert.equal(context.indexOf(TABLE_HEADER) < context.indexOf(PREMISE_HEADER), true);
-  } finally {
-    cleanup(fixture);
-  }
-});
-
-test("the premise index goes out even where no protocol resolved", () => {
-  // The two companions fail independently: an install record that yields no
-  // protocol does not cost the index, and a missing index does not cost the
-  // table.
-  const fixture = makeFixture({ self: "route", plugins: [], premise: true });
-  try {
-    fs.writeFileSync(
-      path.join(fixture.configDir, "plugins", "installed_plugins.json"),
-      JSON.stringify({ version: 2, plugins: { "route@mp": [{ scope: "user", installPath: fixture.pluginRoot }] } }),
-    );
-    const context = buildContext(fixture.env);
-    assert.ok(context.startsWith(PREMISE_HEADER));
-    assert.doesNotMatch(context, new RegExp(TABLE_HEADER));
-  } finally {
-    cleanup(fixture);
-  }
-});
-
-test("without a readable purpose the injection is the table and index only", () => {
+test("without a readable purpose the injection is the table only", () => {
   // The fixture plugin root carries no purpose.md, so no purpose is read and
   // nothing tells the reader to invoke /route.
   const fixture = makeFixture(SUITE);

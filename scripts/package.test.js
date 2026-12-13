@@ -1185,12 +1185,12 @@ describe('plugin directory registration', () => {
   // the removal direction (a registered name whose directory is gone) and is
   // blind to the addition direction. This guard reads the filesystem inventory
   // instead of the registry, so neither direction can hide behind the filter.
-  const KNOWN_UTILITY_DIRS = ['route'];
+  const KNOWN_UTILITY_DIRS = ['route', 'premise'];
 
   it('every plugin directory on disk is registered as a protocol or a utility', () => {
     // Every directory with a plugin manifest, read off the disk rather than
     // through discoverPlugins(), which yields skill records and so cannot see
-    // a plugin that ships hooks alone (route).
+    // a plugin that ships hooks alone (route, premise).
     const root = path.resolve(__dirname, '..');
     const dirs = fs.readdirSync(root, { withFileTypes: true })
       .filter(e => e.isDirectory() && !e.name.startsWith('.'))
@@ -1207,6 +1207,29 @@ describe('plugin directory registration', () => {
       'adding the zip name there silences that assertion while leaving the directory ' +
       'unregistered — register it here first.'
     );
+  });
+
+  it('every plugin directory with both manifests carries one version in both', () => {
+    // codex-manifest-sync reads skill records, so a plugin that ships hooks
+    // alone (route, premise) reaches no version comparison there; this reads
+    // the disk instead.
+    const root = path.resolve(__dirname, '..');
+    const pairs = fs.readdirSync(root, { withFileTypes: true })
+      .filter(e => e.isDirectory() && !e.name.startsWith('.'))
+      .map(e => e.name)
+      .filter(d => fs.existsSync(path.join(root, d, '.claude-plugin', 'plugin.json'))
+        && fs.existsSync(path.join(root, d, '.codex-plugin', 'plugin.json')));
+    for (const d of KNOWN_UTILITY_DIRS) {
+      assert.ok(pairs.includes(d), `${d}: a declared utility plugin carries both .claude-plugin and .codex-plugin manifests`);
+    }
+    for (const d of pairs) {
+      const claude = JSON.parse(fs.readFileSync(path.join(root, d, '.claude-plugin', 'plugin.json'), 'utf8')).version;
+      const codex = JSON.parse(fs.readFileSync(path.join(root, d, '.codex-plugin', 'plugin.json'), 'utf8')).version;
+      for (const [manifest, version] of [['.claude-plugin', claude], ['.codex-plugin', codex]]) {
+        assert.ok(typeof version === 'string' && version.length > 0, `${d}: ${manifest} carries no version`);
+      }
+      assert.equal(codex, claude, `${d}: .codex-plugin version ${codex} differs from .claude-plugin version ${claude}`);
+    }
   });
 });
 

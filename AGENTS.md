@@ -12,7 +12,7 @@ For a reader who is understanding or evaluating the project rather than changing
 
 - `README.md` orients: what the project is for, when to reach for each protocol, and how to install it.
 - A protocol's `skills/*/SKILL.md` is that protocol's contract, its formal blocks included.
-- `route/` and `premise/` are optional layers a user may install; `premise/README.md` names `route` as what delivers the premise index.
+- `route/` and `premise/` are optional layers a user may install, each its own plugin: `route` delivers the protocol table, and `premise` carries its documents with the hooks that deliver their index.
 - `lean/`, `.claude/`, `design/`, and `scripts/` are maintainer machinery for checking, packaging, and revising the contracts; using a protocol does not require reading them.
 - When exploring a directory, read its `AGENTS.md` if present.
 
