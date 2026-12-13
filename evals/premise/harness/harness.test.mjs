@@ -339,9 +339,18 @@ test("every arm builds from this checkout and renders what it is defined to", ()
     const pristine = fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8");
     fs.writeFileSync(path.join(docs, PREMISE_INDEX[0].file), "edited by a cell");
     fs.writeFileSync(path.join(docs, "new-premise.md"), "added by a cell");
-    restoreDocs(path.resolve(HERE, "..", "..", ".."), docs);
+    restoreDocs(prepared.plugins["as-shipped"]);
     assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), pristine);
     assert.deepEqual(fs.readdirSync(docs).sort(), PREMISE_INDEX.map((e) => e.file).sort());
+    // The restore copies from the arm's build-time copy, so an edit to the
+    // live checkout during a run never reaches a later cell.
+    const built = path.join(prepared.plugins["as-shipped"].premiseDir, PREMISE_INDEX[0].file);
+    const builtText = fs.readFileSync(built, "utf8");
+    fs.writeFileSync(built, "as copied at build");
+    restoreDocs(prepared.plugins["as-shipped"]);
+    assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), "as copied at build");
+    fs.writeFileSync(built, builtText);
+    restoreDocs(prepared.plugins["as-shipped"]);
     // A shipped index whose paths left the cell's documents directory is refused.
     const shipped = prepared.rendered["as-shipped"];
     const moved = { ...prepared.rendered, "as-shipped": { ...shipped, session: shipped.session.split(prepared.plugins["as-shipped"].docsDir).join("/nonexistent") } };

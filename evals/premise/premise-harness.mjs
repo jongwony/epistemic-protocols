@@ -311,7 +311,7 @@ function headText(head) {
 
 /** Launches one resumed session; returns the trace, the seed and what the resume left. */
 function launch({ o, cell, cwd, configDir, settings, protocolDirs: dirs, remaining, version }) {
-  restoreDocs(REPO, cell.plugin.docsDir);
+  restoreDocs(cell.plugin);
   const sessionId = crypto.randomUUID();
   const seed = buildSeed({
     cwd, sessionId, head: cell.head, turns: cell.turns, model: o.model, version,
