@@ -354,6 +354,7 @@ test("hooks.json registers the routing part as route's one SessionStart entry", 
   // The premise index is the premise plugin's own entry; route registers
   // nothing else, so nothing of the premise layer rides on it.
   const hooks = JSON.parse(fs.readFileSync(path.join(path.dirname(SCRIPT), "..", "hooks", "hooks.json"), "utf8"));
+  assert.deepEqual(Object.keys(hooks).sort(), ["description", "hooks"], "Codex rejects any other top-level key");
   assert.deepEqual(Object.keys(hooks.hooks), ["SessionStart"]);
   assert.deepEqual(
     hooks.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command)),
