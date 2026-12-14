@@ -4,7 +4,7 @@ Use this document when authoring or revising instructions and durable records. `
 
 ## Zero-Shot Instruction Preference (Safeguard)
 
-For instructions a model applies at runtime, state the principle before adding examples or category mappings. Remove an example when the principle preserves the required behavior or format without it. Retain an example whose removal demonstrably loses an independent obligation; fix a principle whose required scope cannot be recovered from its own statement rather than relying on examples to supply it. Read the finished text back and apply the preceding test to it, not only while composing.
+For instructions a model applies at runtime, state the principle before adding examples or category mappings. Remove an example when the principle preserves the required behavior or format without it. Retain an example whose removal demonstrably loses an independent obligation; fix a principle whose required scope is unrecoverable from what the text states without the example, rather than relying on examples to supply it. Read the finished text back and apply the preceding test to it, not only while composing.
 
 Human-facing explanatory examples are outside this preference when they do not constrain runtime application. On a mixed surface, evaluate their effect on the model's application as well. The competing-target test below concerns a different question: whether a named alternative carries a necessary distinction.
 
@@ -18,7 +18,7 @@ Distinguish runtime guidance from diagnostic material. Runtime guidance directs 
 
 ## Override Gate
 
-Before adding a directive, name the independently grounded obligation it serves. Establish either observed friction under the current default or a gap where the existing carriers misrepresent what the declared contract settles or leave it unrecoverable from what they state. The proposed clause must supply a criterion, test, or procedure that the surviving surface does not already supply.
+Before adding a directive, name the independently grounded obligation it serves. Establish either observed friction under the current default or a gap in the text: the existing carriers misrepresent what the declared contract settles or leaves to judgment, or leave what it settles unrecoverable from what the text states. The proposed clause must supply a criterion, test, or procedure that the surviving surface does not already supply.
 
 Reject restatement and new behavior without that ground, and record the reason. If the current default is uncertain, inspect it or state the evidentiary limit; do not turn the author's uncertainty about default behavior into a choice for the runtime reader.
 
