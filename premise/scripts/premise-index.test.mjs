@@ -212,11 +212,12 @@ test("every entry's lead is whole sentences its document says verbatim", () => {
 });
 
 test("the shipped index stays inside one injection", () => {
-  // Claude Code caps each additionalContext string at 10,000 characters;
-  // past the cap the host substitutes a file path and a preview. The index
-  // goes out as its own SessionStart entry, and 8,500 keeps it clear of the
-  // cap with room to grow. The root here is longer than an install path
-  // usually is.
+  // Claude Code caps each additionalContext string at 10,000 characters, and
+  // Codex at 2,500 tokens estimated as UTF-8 bytes / 4 — 10,000 bytes; past
+  // either cap the host substitutes a file path and a preview. The index goes
+  // out as its own SessionStart entry, and 8,500 in each unit keeps it clear
+  // of both caps with room to grow. The root here is longer than an install
+  // path usually is.
   const premise = PLUGIN;
   const host = fs.mkdtempSync(path.join(os.tmpdir(), "premise-budget-"));
   const root = path.join(host, "x".repeat(Math.max(1, 100 - host.length)), "premise");
@@ -227,7 +228,9 @@ test("the shipped index stays inside one injection", () => {
     assert.equal(out.split("\n").length, 1 + PREMISE_INDEX.length);
     const quotedLines = out.split("\n").slice(1).filter((l) => l.includes('" Moments: '));
     assert.equal(quotedLines.length, PREMISE_INDEX.length, "every line carries its lead");
-    assert.ok(out.length <= 8500, `the index is ${out.length} characters`);
+    assert.ok(out.length <= 8500, `the index is ${out.length} characters (Claude Code counts characters)`);
+    const bytes = Buffer.byteLength(out, "utf8");
+    assert.ok(bytes <= 8500, `the index is ${bytes} UTF-8 bytes (Codex counts bytes / 4 as tokens)`);
   } finally {
     fs.rmSync(host, { recursive: true, force: true });
   }
