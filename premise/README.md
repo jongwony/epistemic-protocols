@@ -20,7 +20,7 @@ The hooks registered in `hooks/hooks.json` all write `hookSpecificOutput.additio
 
 **`SubagentStart` → `scripts/premise-subagent.mjs`** puts the same premise index into a subagent's own context, before its first prompt. A subagent that starts fresh holds none of the session's context — no session-start hook runs for it, and its brief is what it knows — so without this it meets its moments with no index at all. A fork inherits the conversation, index included, and gets nothing here; any other agent type is taken as starting fresh. The output carries `additionalContext` and no other field.
 
-Codex reads the same `hooks/hooks.json`. OpenAI's plugin documentation says Codex runs a plugin's lifecycle hooks where the plugin is installed manually in Codex desktop; there it runs every hook in this file, `SubagentStart` included, adding that hook's context to the subagent's.
+Codex reads the same `hooks/hooks.json`. OpenAI's plugin documentation says the Codex runtime loads an enabled plugin's lifecycle hooks once they are trusted, and states support for plugins installed manually in Codex desktop. Where Codex runs these hooks, it runs every hook in this file, `SubagentStart` included, adding that hook's context to the subagent's.
 
 ## Install
 

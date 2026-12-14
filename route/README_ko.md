@@ -54,7 +54,7 @@ Route가 둘 다를 세션 시작에 공급하고, 판단은 그 턴 안에서 �
 
 **premise 색인은 Route의 몫이 아닙니다.** 프로토콜이 기대고 있는 협업의 전제들과, 그 색인을 컨텍스트 머리와 하위 에이전트 시작 시점에 놓는 훅은 [premise](../premise/README.md) 플러그인의 것입니다. 색인을 받으려면 Route 곁에 그 플러그인을 설치하세요. Route는 라우팅 몫만 싣습니다.
 
-Codex도 같은 `hooks/hooks.json`을 읽습니다. OpenAI의 플러그인 문서에 따르면 Codex는 Codex 데스크톱에서 직접 설치한 플러그인의 라이프사이클 훅을 실행하며, 그 경우 이 `SessionStart` 훅을 돌립니다. 유도가 Claude Code의 설치 기록을 읽으므로 Codex에서는 테이블이 비어 있고, 그래서 Codex에서의 Route는 목적으로 동작합니다.
+Codex도 같은 `hooks/hooks.json`을 읽습니다. OpenAI의 플러그인 문서에 따르면 Codex 런타임은 켜져 있는 플러그인의 라이프사이클 훅을 신뢰를 받은 뒤 불러오며, 문서는 Codex 데스크톱에서 직접 설치한 플러그인을 지원 대상으로 적습니다. Codex가 이 훅을 실행하는 곳에서는 이 `SessionStart` 훅을 돌립니다. 유도가 Claude Code의 설치 기록을 읽으므로 Codex에서는 테이블이 비어 있고, 그래서 Codex에서의 Route는 목적으로 동작합니다.
 
 ## 설치
 
