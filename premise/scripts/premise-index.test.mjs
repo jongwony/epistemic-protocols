@@ -216,16 +216,19 @@ test("the shipped index stays inside one injection", () => {
   // Codex at 2,500 tokens estimated as UTF-8 bytes / 4 — 10,000 bytes; past
   // either cap the host substitutes a file path and a preview. The index goes
   // out as its own SessionStart entry, and 8,500 in each unit keeps it clear
-  // of both caps with room to grow. The root here is longer than an install
-  // path usually is.
+  // of both caps with room to grow. The size is measured at a fixed 109-byte
+  // ASCII root, longer than an install path usually is, so that it depends on
+  // the documents alone and not on where the temporary directory lies.
   const premise = PLUGIN;
   const host = fs.mkdtempSync(path.join(os.tmpdir(), "premise-budget-"));
-  const root = path.join(host, "x".repeat(Math.max(1, 100 - host.length)), "premise");
+  const root = path.join(host, "premise");
+  const fixedRoot = "/" + "x".repeat(100) + "/premise";
   try {
     fs.mkdirSync(root, { recursive: true });
     for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(premise, e.file), path.join(root, e.file));
-    const out = renderPremise(root);
+    const out = renderPremise(root).split(root).join(fixedRoot);
     assert.equal(out.split("\n").length, 1 + PREMISE_INDEX.length);
+    assert.equal(out.split(fixedRoot).length - 1, PREMISE_INDEX.length, "every line carries the root once");
     const quotedLines = out.split("\n").slice(1).filter((l) => l.includes('" Moments: '));
     assert.equal(quotedLines.length, PREMISE_INDEX.length, "every line carries its lead");
     assert.ok(out.length <= 8500, `the index is ${out.length} characters (Claude Code counts characters)`);
