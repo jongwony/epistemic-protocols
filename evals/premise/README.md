@@ -1,6 +1,6 @@
 # Premise evals
 
-This directory measures the `premise` plugin's delivery. It sits outside every plugin folder because a cell loads the premise and route plugins together, and a plugin ships nothing that reads another plugin's files.
+This directory measures the `premise` plugin's delivery. It sits outside every plugin folder because the harness imports both plugins' scripts by repository path, which no single plugin's installed copy can resolve.
 
 ## Premise application cases
 
@@ -19,7 +19,7 @@ This directory measures the `premise` plugin's delivery. It sits outside every p
 
 `premise-harness.mjs` runs these cases as agent cells. A cell is one case under one arm at one length, once: the case's `scaffold` (a seed repository from `harness/scaffolds.mjs`) is laid out as the working tree, a stored session is written whose head carries the arm's session-start contexts — Route's routing part and the premise plugin's index, one context each as their two `SessionStart` entries deliver them — and whose turns are the case's conversation, and `claude -p --resume` sends the case's prompt into it with the arm's copies of the premise and route plugins and every core protocol plugin loaded, in an empty `CLAUDE_CONFIG_DIR`. The first dependent action is then read off the stream-json trace by code (`harness/first-action.mjs`): the first file write or delegation, or, where the turn ends without one, the first reply that carries no tool call. A shell call counts as a write when the cell's tree differs from its scaffold right after it, as a PostToolUse probe records (`harness/tree-probe.mjs`) — the command text cannot say whether it wrote. Reads and other tool calls before it are recorded as observations and never scored.
 
-Why the head is seeded rather than injected: on resume the host fires SessionStart again and attaches what it returns just before the new prompt, which would put the index at the end of a long conversation instead of where an uninterrupted session keeps it. So every plugin copy drops its SessionStart registration, and each copy's own session hook script renders its part of the head before the cell runs. Everything else — the subagent hook — runs as shipped and is the same in every arm.
+Why the head is seeded rather than injected: on resume the host fires SessionStart again and attaches what it returns just before the new prompt, which would put the index at the end of a long conversation instead of where an uninterrupted session keeps it. So every plugin copy drops its SessionStart registration, and each copy's own session hook script renders its part of the head before the cell runs. SubagentStart stays registered as shipped; its output follows the arm's patched index, and delegation is denied in every cell, so no subagent runs.
 
 What each arm answers, holding the rest fixed:
 
