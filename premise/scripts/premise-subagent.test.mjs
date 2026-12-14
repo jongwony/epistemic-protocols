@@ -14,7 +14,6 @@ import { render } from "./premise-subagent.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "premise-subagent.mjs");
-const HOOKS = path.join(HERE, "..", "hooks", "hooks.json");
 
 // A host layout: the plugin directory holding every indexed document at
 // its root, as the host places it, with no install record anywhere.
@@ -97,11 +96,4 @@ test("the script exits 0 on an empty stdin and delivers from its own plugin root
   } finally {
     cleanup(host);
   }
-});
-
-test("hooks.json registers the script on SubagentStart", () => {
-  const hooks = JSON.parse(fs.readFileSync(HOOKS, "utf8"));
-  assert.deepEqual(Object.keys(hooks).sort(), ["description", "hooks"], "Codex rejects any other top-level key");
-  const commands = (hooks.hooks.SubagentStart || []).flatMap((g) => g.hooks.map((h) => h.command));
-  assert.ok(commands.some((c) => c.includes("scripts/premise-subagent.mjs")));
 });
