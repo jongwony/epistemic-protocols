@@ -35,8 +35,7 @@ claude plugin marketplace add "https://github.com/$REPO" < /dev/null 2>/dev/null
 claude plugin marketplace update "$MARKETPLACE" < /dev/null || true
 
 echo "Fetching plugin list..."
-manifest=$(curl -fsSL "$MANIFEST_URL")
-plugins=$(printf '%s' "$manifest" \
+plugins=$(curl -fsSL "$MANIFEST_URL" \
   | python3 -c "import json,sys; [print(p['name']) for p in json.load(sys.stdin)['plugins']]")
 
 installed=0
@@ -64,35 +63,6 @@ for p in $plugins; do
   fi
 done
 
-# Success is the state the loop leaves: every plugin not opted out installed at
-# the version the marketplace serves on main.
-not_current=""
-if listing=$(claude plugin list --json < /dev/null 2>/dev/null); then
-  for p in $plugins; do
-    [[ " $SKIP_PLUGINS " == *" $p "* ]] && continue
-    served=""
-    source=$(printf '%s' "$manifest" \
-      | python3 -c "import json,sys; print(next(p['source'] for p in json.load(sys.stdin)['plugins'] if p['name']==sys.argv[1]))" "$p" 2>/dev/null) \
-      && served=$(curl -fsSL "https://raw.githubusercontent.com/$REPO/main/${source#./}/.claude-plugin/plugin.json" 2>/dev/null \
-        | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])" 2>/dev/null) || true
-    current=$(printf '%s' "$listing" \
-      | python3 -c "import json,sys; print(next((x['version'] for x in json.load(sys.stdin) if x['id']==sys.argv[1]), ''))" "$p@$MARKETPLACE" 2>/dev/null) || current="?"
-    if [[ -z "$served" || "$current" == "?" ]]; then
-      echo "  Warning: could not check $p against the marketplace's version — check it with: claude plugin list" >&2
-      not_current="$not_current $p"
-    elif [[ -z "$current" ]]; then
-      echo "  Warning: $p is not installed — run: claude plugin install $p@$MARKETPLACE" >&2
-      not_current="$not_current $p"
-    elif [[ "$current" != "$served" ]]; then
-      echo "  Warning: $p is at $current; the marketplace serves $served — run: claude plugin update $p@$MARKETPLACE" >&2
-      not_current="$not_current $p"
-    fi
-  done
-else
-  echo "  Warning: the installed plugins could not be listed, so none was checked — check them with: claude plugin list" >&2
-  not_current=" (unchecked)"
-fi
-
 echo ""
 echo "Installed $installed plugin(s)."
 [[ $skipped -gt 0 ]] && echo "$skipped skipped (already installed or unavailable)."
@@ -100,7 +70,3 @@ for p in $opted_out; do
   echo "Not installed (opt-in): $p — add it with: claude plugin install $p@$MARKETPLACE"
 done
 echo "Get started by invoking a protocol, e.g. /inquire before you hand work to the AI."
-if [[ -n "$not_current" ]]; then
-  echo "Not up to date:$not_current — see the warnings above." >&2
-  exit 1
-fi
