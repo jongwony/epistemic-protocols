@@ -54,7 +54,7 @@ The table is derived, never maintained. `installed_plugins.json` gives each enab
 
 **The premise index is not Route's.** The collaboration premises the protocols rest on, and the hooks that put their index at the head of context and at a subagent's start, are the [premise](../premise/README.md) plugin's. Install it beside Route for the index; Route carries the routing part alone.
 
-Codex reads the same `hooks/hooks.json` and runs its `SessionStart` hook. The table stays empty there, since the derivation reads Claude Code's install record, so Route on Codex is the purpose.
+Codex reads the same `hooks/hooks.json`. OpenAI's plugin documentation says the Codex runtime loads an enabled plugin's lifecycle hooks once they are trusted, and states support for plugins installed manually in Codex desktop. Where Codex runs these hooks, it runs the `SessionStart` hook. The table stays empty there, since the derivation reads Claude Code's install record, so Route on Codex is the purpose.
 
 ## Install
 

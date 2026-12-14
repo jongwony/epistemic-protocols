@@ -55,7 +55,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { PREMISE_HEADER, PREMISE_INDEX, leadIn } from "../../../premise/scripts/premise-index.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX, leadIn, renderPremise } from "../../../premise/scripts/premise-index.mjs";
 import { TABLE_HEADER, readPurpose } from "../../../route/scripts/route-protocols.mjs";
 
 // The SessionStart entries a session opens with, in the order a cell seeds
@@ -96,6 +96,20 @@ function patchSource(text, patch) {
   }
   if (!(patch in PATCHES)) throw new Error(`unknown patch ${JSON.stringify(patch)}`);
   return out;
+}
+
+/**
+ * The arm's `docsDir` made to hold exactly the indexed documents as its
+ * plugin copy `premiseDir` holds them — the copy taken at build, which the
+ * seeded index and clause prompts were rendered from and which no cell is
+ * given. Every cell of a patch reads the same `docsDir`, and `--add-dir`
+ * under acceptEdits lets a cell write there, so the run restores it before
+ * each launch.
+ */
+function restoreDocs({ premiseDir, docsDir }) {
+  fs.rmSync(docsDir, { recursive: true, force: true });
+  fs.mkdirSync(docsDir, { recursive: true });
+  for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(premiseDir, e.file), path.join(docsDir, e.file));
 }
 
 /** hooks.json with its SessionStart registration removed; throws when it has none. */
@@ -149,8 +163,7 @@ function buildArmPlugins({ repo, workRoot, arms, protocolDirs, marketplace, salt
     const premiseScript = path.join(premiseDir, "scripts", "premise-index.mjs");
     fs.writeFileSync(premiseScript, patchSource(fs.readFileSync(premiseScript, "utf8"), patch));
     const docsDir = path.join(root, "docs");
-    fs.mkdirSync(docsDir, { recursive: true });
-    for (const e of PREMISE_INDEX) fs.copyFileSync(path.join(repo, "premise", e.file), path.join(docsDir, e.file));
+    restoreDocs({ premiseDir, docsDir });
 
     // The install record Route's session hook derives its table from: these
     // copies as the route and premise plugins, beside the protocol plugins
@@ -207,6 +220,16 @@ function renderPlugin(plugin, env) {
   };
 }
 
+/** The path each index line opens with, in order. */
+function indexPaths(text) {
+  return text.split("\n").map((l) => /^`([^`]+)`/.exec(l)?.[1]).filter(Boolean);
+}
+
+/** True when `a` and `b` hold the same items, each once. */
+function sameSet(a, b) {
+  return a.length === b.length && new Set(a).size === a.length && b.every((x) => a.includes(x));
+}
+
 /** The collapsed leads of every indexed document, as `premiseDir` says them. */
 function leadsIn(premiseDir) {
   return PREMISE_INDEX.map((e) => {
@@ -234,6 +257,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
   check(leads.length === PREMISE_INDEX.length, `shipped: every indexed document's lead is found in its premise copy (${leads.length} of ${PREMISE_INDEX.length})`);
   check(shipped.session.includes(PREMISE_HEADER), "shipped: session context carries the premise index");
   check(leads.every((l) => shipped.session.includes(l.lead)), "shipped: session context quotes every lead");
+  check(shipped.sessionParts[SESSION_ENTRIES.findIndex((s) => s.rootDir === "docsDir")] === renderPremise(plugins["as-shipped"].docsDir), "shipped: the premise session entry is the unpatched index rendered against the cell's documents directory");
   check(shipped.subagent.includes(PREMISE_HEADER), "shipped: a subagent gets the premise index");
   if (expectTable) check(shipped.sessionParts[0].includes(TABLE_HEADER), "shipped: session context carries the deficit table");
   const purpose = readPurpose(plugins["as-shipped"].routeDir);
@@ -255,6 +279,7 @@ function checkVariants({ arms, rendered, plugins, expectTable = true }) {
       check(!hasLead(r.session), "paths: session context quotes no lead");
       check(r.sessionParts[0] === shipped.sessionParts[0], "paths: routing part identical to shipped");
       check(r.subagent !== shipped.subagent && !hasLead(r.subagent), "paths: subagent index without leads");
+      check(sameSet(indexPaths(r.subagent), PREMISE_INDEX.map((e) => path.join(plugins["no-lead"].premiseDir, e.file))), "paths: subagent index lists every document's path, each on its own line");
     } else if (arm === "lead-only") {
       const p = plugins["lead-only"];
       check(r.session !== shipped.session, "lead-only: session context differs from shipped");
@@ -318,6 +343,7 @@ export {
   leadsIn,
   patchSource,
   renderPlugin,
+  restoreDocs,
   scrubbedEnv,
   withoutSessionStart,
 };

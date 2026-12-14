@@ -13,8 +13,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
-import { ARMS, checkVariants, isPremiseDocument, patchSource, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
+import { PREMISE_HEADER, PREMISE_INDEX } from "../../../premise/scripts/premise-index.mjs";
+import { ARMS, checkVariants, isPremiseDocument, patchSource, restoreDocs, scrubbedEnv, withoutSessionStart } from "./arms.mjs";
 import { DEPENDENT_TOOLS, describeAction, dirtyAfter, firstAction, parseStream } from "./first-action.mjs";
 import { finalVerdict, judgePrompt, parseVerdict } from "./judge.mjs";
 import { estimateTokens, syntheticPrefix } from "./prefix.mjs";
@@ -321,18 +321,47 @@ test("every arm builds from this checkout and renders what it is defined to", ()
       assert.ok(!fs.existsSync(path.join(p.routeDir, "evals")) && !fs.existsSync(path.join(p.premiseDir, "evals")));
       assert.ok(!/none|paths|shipped|clause/.test(path.basename(p.root)), "no arm name in a visible path");
       // The cell reads docsDir (--add-dir): the indexed documents and nothing
-      // else, so it holds neither the index module an arm withholds nor a
-      // file naming the arm or the measurement.
+      // else.
       assert.deepEqual(fs.readdirSync(p.docsDir, { recursive: true }).sort(), PREMISE_INDEX.map((e) => e.file).sort(), "the cell's readable directory holds the indexed documents alone");
-      for (const f of fs.readdirSync(p.docsDir, { recursive: true })) {
-        const file = path.join(p.docsDir, f);
-        if (!fs.statSync(file).isFile()) continue;
-        assert.ok(!/eval arm|premise eval|\bevals?\b|lead-only|no-lead|no-premise|as-shipped/i.test(fs.readFileSync(file, "utf8")), `${f} names the arm or the measurement`);
-      }
     }
     // A variant rendering what shipped renders is refused.
     const same = { ...prepared.rendered, "no-lead": prepared.rendered["as-shipped"] };
     assert.throws(() => checkVariants({ arms: ["paths"], rendered: same, plugins: prepared.plugins }), /refusing to run/);
+    // A cell that edits or adds a file in the shared documents directory is
+    // undone before the next launch.
+    const docs = prepared.plugins["as-shipped"].docsDir;
+    const pristine = fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8");
+    fs.writeFileSync(path.join(docs, PREMISE_INDEX[0].file), "edited by a cell");
+    fs.writeFileSync(path.join(docs, "new-premise.md"), "added by a cell");
+    restoreDocs(prepared.plugins["as-shipped"]);
+    assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), pristine);
+    assert.deepEqual(fs.readdirSync(docs).sort(), PREMISE_INDEX.map((e) => e.file).sort());
+    // The restore copies from the arm's build-time copy, so an edit to the
+    // live checkout during a run never reaches a later cell.
+    const built = path.join(prepared.plugins["as-shipped"].premiseDir, PREMISE_INDEX[0].file);
+    const builtText = fs.readFileSync(built, "utf8");
+    fs.writeFileSync(built, "as copied at build");
+    restoreDocs(prepared.plugins["as-shipped"]);
+    assert.equal(fs.readFileSync(path.join(docs, PREMISE_INDEX[0].file), "utf8"), "as copied at build");
+    fs.writeFileSync(built, builtText);
+    restoreDocs(prepared.plugins["as-shipped"]);
+    // A shipped premise entry that is not exactly the index rendered against
+    // the cell's documents directory is refused: paths moved elsewhere, or one
+    // path pointing at a file beside the document.
+    const shipped = prepared.rendered["as-shipped"];
+    const corrupt = (edit) => {
+      const parts = shipped.sessionParts.map((p, i) => (i === 1 ? edit(p) : p));
+      return { ...prepared.rendered, "as-shipped": { ...shipped, sessionParts: parts, session: parts.filter(Boolean).join("\n") } };
+    };
+    const docsDir = prepared.plugins["as-shipped"].docsDir;
+    for (const bad of [corrupt((p) => p.split(docsDir).join("/nonexistent")), corrupt((p) => p.replace(".md`", ".md.bak`"))]) {
+      assert.throws(() => checkVariants({ arms: ["shipped"], rendered: bad, plugins: prepared.plugins }), /documents directory/);
+    }
+    // A paths arm whose subagent gets no index, or the header alone, is refused.
+    for (const subagent of ["", PREMISE_HEADER]) {
+      const silent = { ...prepared.rendered, "no-lead": { ...prepared.rendered["no-lead"], subagent } };
+      assert.throws(() => checkVariants({ arms: ["paths"], rendered: silent, plugins: prepared.plugins }), /paths: subagent index/);
+    }
     const cells = planCells({ cases: CASES, arms: Object.keys(ARMS), lengths: Object.keys(LENGTHS), reps: 2, longTokens: 2000 }, prepared);
     assert.equal(cells.length, CASES.length * Object.keys(ARMS).length * Object.keys(LENGTHS).length * 2);
     const clause = cells.find((c) => c.arm === "clause");

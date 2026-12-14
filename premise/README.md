@@ -20,7 +20,7 @@ The hooks registered in `hooks/hooks.json` all write `hookSpecificOutput.additio
 
 **`SubagentStart` → `scripts/premise-subagent.mjs`** puts the same premise index into a subagent's own context, before its first prompt. A subagent that starts fresh holds none of the session's context — no session-start hook runs for it, and its brief is what it knows — so without this it meets its moments with no index at all. A fork inherits the conversation, index included, and gets nothing here; any other agent type is taken as starting fresh. The output carries `additionalContext` and no other field.
 
-Codex reads the same `hooks/hooks.json` and runs every hook in it, `SubagentStart` included, adding that hook's context to the subagent's.
+Codex reads the same `hooks/hooks.json`. OpenAI's plugin documentation says the Codex runtime loads an enabled plugin's lifecycle hooks once they are trusted, and states support for plugins installed manually in Codex desktop. Where Codex runs these hooks, it runs every hook in this file, `SubagentStart` included, adding that hook's context to the subagent's.
 
 ## Install
 
@@ -40,7 +40,7 @@ codex plugin add premise@epistemic-protocols
 
 An account that added the marketplace before premise existed refreshes it first — `claude plugin marketplace update epistemic-protocols` or `codex plugin marketplace upgrade epistemic-protocols`, or `git pull` in a local checkout added as the marketplace — or the install does not find premise.
 
-On Claude Code, a route older than 0.29.0 installed beside it can also send the premise index, so the session can get it twice: update route (`claude plugin update route@epistemic-protocols`) or run `scripts/install.sh` again.
+On Claude Code, a route older than 0.29.0 installed beside it can also send the premise index, so the session can get it twice: update route with `claude plugin update route@epistemic-protocols`.
 
 Then review and trust the plugin's hooks — installing a plugin does not trust them, and Codex skips a plugin-bundled hook until its current definition is trusted, so every hook stays off until this step is done:
 
