@@ -20,7 +20,7 @@ Distinguish runtime guidance from diagnostic material. Runtime guidance directs 
 
 Before adding a directive, name the independently grounded obligation it serves. Establish either observed friction under the current default or a gap in the text: the existing carriers misrepresent what the declared contract settles or leaves to judgment, or leave what it settles unrecoverable from what the text states. The proposed clause must supply a criterion, test, or procedure that the surviving surface does not already supply.
 
-Reject restatement and new behavior without that ground, and record the reason. Where the next turn corrected an observed error as `specification-and-judgment.md` §Unobserved Failure Cases requires of a multi-turn exchange, the error is friction only once it repeats. If the current default is uncertain, inspect it or state the evidentiary limit; do not turn the author's uncertainty about default behavior into a choice for the runtime reader.
+Reject restatement and new behavior without that ground, and record the reason. An observed error that the next turn corrected, in a case `specification-and-judgment.md` §Unobserved Failure Cases would otherwise leave to a multi-turn exchange, is friction only once it repeats. If the current default is uncertain, inspect it or state the evidentiary limit; do not turn the author's uncertainty about default behavior into a choice for the runtime reader.
 
 ## Zero-Shot Portability
 
