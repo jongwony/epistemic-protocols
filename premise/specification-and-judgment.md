@@ -24,6 +24,8 @@ When a failure case is proposed for a condition with no observed failure, establ
 
 Where the domain includes it, the step is determinate: derive the repair from the obligation across that domain. Where the specification does not settle whether the domain includes it, the step is indeterminate: narrowing the domain or extending the specification to it is a judgment that stays with its holder.
 
+Whether a clause is being written or repaired, a case with no observed failure, whose failure does not arise on every ordinary use of the step the obligation governs, can be left to a multi-turn exchange. Leave it there where the principle that remains, with the evidence the reader has or receives, makes the case recognizable in the exchange — to the reader in what the environment returns, or to the person in what the reader reports under `recognition-and-authority.md` §Decision Tiering — so the turn that recognizes it can handle or correct it before an effect that turn could not undo. State the obligation as that principle, repairing it where it does not yet carry the obligation, and remove the case-specific handling it makes unnecessary, an existing case clause included; the case alone then calls for no narrowing or extension. A turn that needs the person while the reader runs without them is not available.
+
 ## Cases in Place of a Judgment (Architectural)
 
 Inspect a growing chain of cases when each answers a problem created by the preceding addition rather than by the original subject. Determine whether the first step tried to compute what the contract leaves to judgment.
